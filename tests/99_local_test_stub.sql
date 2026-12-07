@@ -1,0 +1,11 @@
+-- SIRF apne computer par test ke liye. Supabase me ye pehle se maujood hota hai, isay wahan mat chalana.
+-- Ye Supabase ka maahol nakal karta hai: anon/authenticated roles, aur "naye table/function par sab ko ijazat" wali default.
+create schema if not exists auth;
+create or replace function auth.uid() returns uuid language sql stable as
+$$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
+grant usage on schema public, auth to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+alter default privileges in schema public grant all on functions to anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated;

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AryanaSoft - Server Check</title>
+<style>
+ body{font:16px/1.6 Arial,sans-serif;max-width:640px;margin:30px auto;padding:0 16px;color:#1e293b}
+ input{width:100%;padding:10px;margin:4px 0 14px;font:14px monospace;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px}
+ button{background:#1769e0;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-size:16px;cursor:pointer}
+ #out{margin-top:20px;padding:14px;border-radius:8px;display:none;white-space:pre-wrap}
+ .ok{background:#dcfce7;color:#166534}.bad{background:#fee2e2;color:#991b1b}.warn{background:#fef9c3;color:#854d0e}
+</style></head><body>
+<h2>AryanaSoft: Server Check</h2>
+<p>Ye page sirf dekhta hai ke aap ka Supabase server tayyar hai ya nahi. Isse kuch badalta nahi.</p>
+<label>Supabase Project URL</label>
+<input id="url" placeholder="https://abcdxyz.supabase.co">
+<label>anon public key (lambi key jo "eyJ" se shuru hoti hai)</label>
+<input id="key" placeholder="eyJ...">
+<button onclick="run()">Check karein</button>
+<div id="out"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+async function run(){
+  const out=document.getElementById('out'); out.style.display='block'; out.className='warn'; out.textContent='Check ho raha hai...';
+  const url=document.getElementById('url').value.trim(), key=document.getElementById('key').value.trim();
+  if(!url||!key){ out.className='bad'; out.textContent='URL aur key dono likhein.'; return; }
+  try{
+    const sb=supabase.createClient(url,key);
+    // Bina login ke ye function band hona chahiye: "permission denied" ka matlab server tayyar AUR mehfooz hai.
+    const {error}=await sb.rpc('post_sale_bill',{p_company:'00000000-0000-0000-0000-000000000000',p:{}});
+    const msg=(error&&(error.message||''))+' '+(error&&error.code||'');
+    if(error && /permission denied|42501/i.test(msg)){ out.className='ok'; out.textContent='THEEK HAI: server chal raha hai, tables aur functions maujood hain, aur bina login ke band hain (mehfooz).'; }
+    else if(error && /PGRST202|Could not find the function/i.test(msg)){ out.className='bad'; out.textContent='Server mil gaya, lekin SQL files abhi nahi chali. README ka Step 2 dobara dekhein.\n\n'+msg; }
+    else if(error && /Invalid API key|JWT|401/i.test(msg)){ out.className='bad'; out.textContent='Key galat hai. Supabase me Project Settings > API se "anon public" key copy karein.\n\n'+msg; }
+    else if(error){ out.className='warn'; out.textContent='Ajeeb jawab aaya, ye mujhe bhej dein:\n\n'+msg; }
+    else { out.className='warn'; out.textContent='Function bina login ke chal gaya, ye theek nahi. Ye mujhe bata dein.'; }
+  }catch(e){ out.className='bad'; out.textContent='Server tak nahi pahunch saka. URL galat ho sakta hai, ya internet band hai.\n\n'+e.message; }
+}
+</script></body></html>
