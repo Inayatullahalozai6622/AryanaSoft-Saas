@@ -1,7 +1,8 @@
 # AryanaSoft (SaaS)
 
 Ye folder aap ka poora project hai. Abhi (Phase 0) is me:
-- `src/App.jsx`: aap ki purani poori software, bilkul waisi hi. Abhi data browser me hai.
+- `src/App.jsx` aur `src/modules/`: aap ki software, ab 45 chhoti files me (naksha: `docs/MODULES.md`). Abhi data browser me hai.
+- `legacy/App.original.jsx`: purani poori file ki hifazati copy.
 - `supabase/migrations/`: server ke database ki 3 SQL files (tables, sale bill ka server code, super admin).
 - `tests/`: server ke 37 test (ye main apne computer par chalata hoon, aap ko chalane ki zaroorat nahi).
 - `public/check.html`: ek chhota page jo bata deta hai ke aap ka Supabase server theek se tayyar hai.
