@@ -8,19 +8,38 @@ import { setCurrentUser } from "../modules/permissions.jsx";
 export const CLOUD = !!supabase;
 export let CTX = null;                      // my_context() ka latest jawab
 
-const staffEmail = (code, user) => `${String(user).trim().toLowerCase()}@${String(code).trim().toLowerCase()}.aryanasoft.app`;
+const staffEmail = user => `${String(user).trim().toLowerCase()}@staff.aryanasoft.app`;
 
-// Server ke angrezi/Roman error ko aasan paigham me badalna
+// Server errors -> plain English messages for the screen
+const SERVER_TEXT = [
+  [/CODE_TAKEN/, "This company code is already taken."],
+  [/ALREADY/, "This account already has a company."],
+  [/COMPANY_SUSPENDED|SUSPENDED/, "This company is currently suspended or its trial has ended. Please contact support."],
+  [/DISABLED/, "Your account has been disabled. Please contact your owner."],
+  [/EXISTS/, "This username is already taken. Please choose another one."],
+  [/LIMIT: user/, "The user limit for your plan has been reached. Please upgrade your plan."],
+  [/NOT_ALLOWED: .*login/, "Please sign in first."],
+  [/NOT_ALLOWED: .*owner/, "Only the owner can do this."],
+  [/NOT_ALLOWED: .*super admin/, "Only a super admin can do this."],
+  [/NOT_ALLOWED/, "You do not have permission to do this."],
+  [/VALIDATION: .*username/, "Username must be 3 to 30 characters: letters, numbers, dot, dash or underscore."],
+  [/VALIDATION: .*company code/, "Company code is not valid."],
+  [/VALIDATION: .*company ka naam/, "Company name is required."],
+  [/VALIDATION: .*role/, "The selected role is not valid."],
+  [/VALIDATION: .*staff nahi/, "Employee not found."],
+  [/VALIDATION: .*password/, "Password must be 6 to 72 characters."],
+];
 export function niceError(e) {
   const m = String((e && (e.message || e.error_description)) || e || "");
-  if (/Invalid login credentials/i.test(m)) return "Email/username ya password galat hai";
-  if (/already registered|already been registered|User already/i.test(m)) return "Ye email pehle se istemal me hai. Login karein";
-  if (/Password should be|weak_password/i.test(m)) return "Password kam az kam 6 harf ka ho";
-  if (/rate limit|too many/i.test(m)) return "Bohat zyada koshishein. Thori der baad dobara try karein";
-  const t = m.match(/(?:VALIDATION|EXISTS|LIMIT|NOT_ALLOWED|DISABLED|SUSPENDED)\s*:\s*(.*)$/s);
-  if (t) return t[1].trim();
-  if (/Failed to fetch|NetworkError|network/i.test(m)) return "Internet ya server se rabta nahi ho raha";
-  return m || "Kuch masla aa gaya, dobara try karein";
+  if (/Invalid login credentials/i.test(m)) return "Incorrect email, username or password.";
+  if (/already registered|already been registered|User already/i.test(m)) return "This email is already registered. Please sign in instead.";
+  if (/Password should be|weak_password/i.test(m)) return "Password must be at least 6 characters.";
+  if (/rate limit|too many/i.test(m)) return "Too many attempts. Please try again in a few minutes.";
+  if (/Failed to fetch|NetworkError|network|FunctionsFetchError/i.test(m)) return "Cannot reach the server. Check your internet connection.";
+  if (/Function not found|FunctionsRelayError|404/i.test(m)) return "The staff service is not set up on the server yet.";
+  if (/^EN: /.test(m)) return m.slice(4);
+  for (const [re, txt] of SERVER_TEXT) if (re.test(m)) return txt;
+  return /^[\x20-\x7E]+$/.test(m) && m.length < 160 && !/[a-z]+ (nahi|hai|ka|ke|ki|karein|zaroori)\b/i.test(m) ? m : "Something went wrong. Please try again.";
 }
 
 export async function codeAvailable(code) {
@@ -42,20 +61,19 @@ export function hydrate(ctx, pw) {
   dbUseCompany(c.id);
   const d = dbLoad();
   const prevAuth = d.auth && d.auth.cloud && d.auth.hash ? d.auth : null;
-  const prevH = {}; (d.staff_users || []).forEach(u => { if (u.hash) prevH[u.id] = { v: u.v, salt: u.salt, hash: u.hash }; });
+  const prevH = {}; (d.staff_users || []).forEach(u => { prevH[u.id] = u; });   // purane local khane (phone, salary, PIN...) bhi bache rahein
   d.company = { ...(c.settings || {}), name: c.name, currency: c.currency || (c.settings && c.settings.currency) || "Rs.", fyStartMonth: c.fy_start_month || 1, code: c.code, cloud: true };
   d.auth = (me.role === "owner" && pw) ? { ...makeAuth("cloud", pw), cloud: true } : (prevAuth || { v: 2, userKey: "cloud", cloud: true });
   d.staff_users = (ctx.staff || []).filter(s => s.role !== "owner").map(s => ({
-    id: s.id, name: s.name, username: s.username, userKey: s.username, role: s.role, perms: s.perms || {}, status: s.status, cloud: true,
-    ...(prevH[s.id] || {}), ...((s.id === me.id && pw) ? (({ v, salt, hash }) => ({ v, salt, hash }))(makeAuth(s.username, pw)) : {}) }));
+    ...(prevH[s.id] || {}), id: s.id, name: s.name, username: s.username, userKey: s.username, role: s.role, perms: s.perms || {}, status: s.status, cloud: true, ...((s.id === me.id && pw) ? (({ v, salt, hash }) => ({ v, salt, hash }))(makeAuth(s.username, pw)) : {}) }));
   dbSave();
   setCurrentUser(me.role === "owner" ? null : me.id);
 }
 
 async function finishLogin(pw) {
   const ctx = await loadContext();
-  if (!ctx.has_company) { await supabase.auth.signOut(); throw new Error("VALIDATION: Is login ke saath koi company nahi mili"); }
-  if (!ctx.company.active) { await supabase.auth.signOut(); throw new Error("SUSPENDED: Ye company abhi band hai (trial khatam ya suspend). Support se rabta karein"); }
+  if (!ctx.has_company) { await supabase.auth.signOut(); throw new Error("EN: No company is linked to this login."); }
+  if (!ctx.company.active) { await supabase.auth.signOut(); throw new Error("SUSPENDED"); }
   hydrate(ctx, pw); return ctx;
 }
 
@@ -70,20 +88,33 @@ export async function loginOwner(email, password) {
   const { error } = await supabase.auth.signInWithPassword({ email: String(email).trim().toLowerCase(), password });
   if (error) throw error; return finishLogin(password);
 }
-export async function loginStaff(code, username, password) {
-  const { error } = await supabase.auth.signInWithPassword({ email: staffEmail(code, username), password });
+// One login box: an "@" means the owner's email, otherwise it is a staff username
+export async function loginAny(idText, password) {
+  const id = String(idText || "").trim().toLowerCase();
+  const email = id.includes("@") ? id : staffEmail(id);
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw error; return finishLogin(password);
 }
 
 // Naya owner + nayi company (trial)
-export async function signUpCompany({ email, password, code, name, ownerName, settings }) {
+const slug = n => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20);
+async function freeCode(name) {
+  const base = slug(name).length >= 3 ? slug(name) : "shop";
+  for (let i = 0; i < 8; i++) {
+    const c = base + "-" + Math.random().toString(36).slice(2, 6);
+    if (await codeAvailable(c)) return c;
+  }
+  throw new Error("EN: Could not prepare your company. Please try again.");
+}
+// New owner + new company (free trial). The internal company code is created automatically.
+export async function signUpCompany({ email, password, name, ownerName, settings }) {
   const em = String(email).trim().toLowerCase();
-  if (!(await codeAvailable(code))) throw new Error("EXISTS: Ye Company Code pehle se kisi ne le liya hai");
+  const code = await freeCode(name);
   const { data, error } = await supabase.auth.signUp({ email: em, password });
   if (error) throw error;
-  if (!data.session) throw new Error("VALIDATION: Email confirmation on hai. Supabase me band karein ya email se confirm karein");
+  if (!data.session) throw new Error("EN: Email confirmation is switched on in the server. Switch it off or confirm your email first.");
   const { error: e2 } = await supabase.rpc("create_company", {
-    p_code: String(code).trim().toLowerCase(), p_name: name, p_username: "owner", p_display_name: ownerName || "Owner", p_settings: settings || {} });
+    p_code: code, p_name: name, p_username: "owner", p_display_name: ownerName || "Owner", p_settings: settings || {} });
   if (e2) throw e2;
   return finishLogin(password);
 }
@@ -101,9 +132,10 @@ export function onRecovery(cb) {
   return () => data.subscription.unsubscribe();
 }
 
+// Server se taaza list/permissions dobara lana (staff badalne ke baad)
+export async function refreshContext() { const ctx = await loadContext(); hydrate(ctx); return ctx; }
+
 export async function cloudLogout() {
   try { await supabase.auth.signOut(); } catch { /* ignore */ }
   CTX = null; setCurrentUser(null); dbUseCompany(null);
 }
-export const lastCompanyCode = () => { try { return localStorage.getItem("as_last_code") || ""; } catch { return ""; } };
-export const rememberCompanyCode = c => { try { localStorage.setItem("as_last_code", String(c).trim().toLowerCase()); } catch { /* ignore */ } };

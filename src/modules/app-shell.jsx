@@ -1,6 +1,7 @@
 // AryanaSoft: module "app-shell" (auto-split from the original single file; code unchanged)
 
 import { CLOUD, cloudLogout } from "../lib/cloud.js";
+import { createStaff, updateStaff } from "../lib/staffApi.ts";
 import { Bell, Calculator, ChevronDown, LockKeyhole, LogOut, Phone, Settings } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { normUser, passwordIssue, passwordStrength, randHex } from "./auth-crypto.jsx";
@@ -986,13 +987,14 @@ function StaffEditor({id,onClose,onSaved}){
   const [f,setF]=useState(()=>rec?{name:rec.name,username:rec.username,role:rec.role,phone:rec.phone||"",notes:rec.notes||"",status:rec.status,approver:!!rec.approver,password:"",pin:"",joinDate:rec.joinDate||"",salaryType:rec.salaryType||"monthly",salary:rec.salary!=null?String(rec.salary):"",cnic:rec.cnic||"",address:rec.address||"",emName:rec.emName||"",emPhone:rec.emPhone||""}
     :{name:"",username:"",role:"cashier",phone:"",notes:"",status:"active",approver:false,password:"",pin:"",joinDate:todayS(),salaryType:"monthly",salary:"",cnic:"",address:"",emName:"",emPhone:""});
   const [eff,setEff]=useState(()=>rec?permEffective(rec):permEffective({role:"cashier",perms:{}}));
-  const [err,setErr]=useState("");
+  const [err,setErr]=useState(""); const [busy,setBusy]=useState(false);
   const set=(k,v)=>setF(p=>({...p,[k]:v}));
   const setRole=r=>{ set("role",r); setEff(permEffective({role:r,perms:{}})); };
   const setCell=(fid,act,v)=>setEff(p=>({...p,[fid+"."+act]:v}));
   const validate=()=>{
     if(!f.name.trim()) return "Enter the employee name.";
     const un=normUser(f.username); if(!un) return "Enter a username.";
+    if(CLOUD&&!rec&&!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(un)) return "Username must be 3 to 30 characters: a-z, 0-9, dot, dash or underscore.";
     const a=DB.getObj("auth"); if(un===normUser(a.v===2?a.userKey:a.username)) return "This username belongs to the Owner. Choose another.";
     if(staffList().some(x=>x.userKey===un&&x.id!==id)) return "This username is already used by another employee.";
     if(!rec||f.password){ const pi=passwordIssue(f.password,un); if(pi) return pi; }
@@ -1001,7 +1003,20 @@ function StaffEditor({id,onClose,onSaved}){
     return "";
   };
   const trySave=()=>{ const e=validate(); if(e){ setErr(e); return; } setErr(""); doSave(); };
+  const cloudSave=async()=>{
+    if(busy) return; setBusy(true);
+    try{
+      const un=normUser(f.username); const perms=permOverrides(f.role,eff); let mid=id;
+      if(rec) await updateStaff(id,{name:f.name.trim(),role:f.role,perms,status:f.status,password:f.password});
+      else mid=await createStaff({username:un,name:f.name.trim(),role:f.role,perms,password:f.password});
+      const ex={phone:f.phone.trim(),notes:f.notes.trim(),approver:f.approver,joinDate:f.joinDate||"",salaryType:f.salaryType,salary:Math.max(0,parseFloat(f.salary)||0),cnic:f.cnic.trim(),address:f.address.trim(),emName:f.emName.trim(),emPhone:f.emPhone.trim()};
+      DB.set("staff_users",staffList().map(x=>{ if(x.id!==mid) return x; const r={...x,...ex}; if(f.pin&&f.approver) r.pin=pinSet(f.pin); if(!f.approver) delete r.pin; return r; }));
+      staffLog(rec?"staff_edit":"staff_add",`${f.name.trim()}: ${rec?"profile and permissions updated":"employee created"}`); onSaved(mid);
+    }catch(e){ setErr(String(e&&e.message||e)); }
+    finally{ setBusy(false); }
+  };
   const doSave=()=>{
+    if(CLOUD){ cloudSave(); return; }
     const un=normUser(f.username); const L=[...staffList()];
     const base={name:f.name.trim(),username:un,userKey:un,role:f.role,phone:f.phone.trim(),notes:f.notes.trim(),status:f.status,approver:f.approver,perms:permOverrides(f.role,eff),joinDate:f.joinDate||"",salaryType:f.salaryType,salary:Math.max(0,parseFloat(f.salary)||0),cnic:f.cnic.trim(),address:f.address.trim(),emName:f.emName.trim(),emPhone:f.emPhone.trim()};
     let r;
@@ -1079,7 +1094,7 @@ function StaffEditor({id,onClose,onSaved}){
         {err&&<div data-pt="staff-err" style={{fontSize:13,color:C.red[600],margin:"8px 0"}}>{err}</div>}
         <div style={{display:"flex",gap:8,marginTop:12}}>
           <button type="button" onClick={onClose} style={_stBtn("#fff","#374151",{flex:1})}>Cancel</button>
-          <button type="button" data-pt="staff-save" onClick={trySave} style={_stBtn("#1769e0","#fff",{flex:1.6})}>{rec?"Save changes":"Create employee"}</button></div>
+          <button type="button" data-pt="staff-save" onClick={trySave} disabled={busy} style={_stBtn("#1769e0","#fff",{flex:1.6})}>{busy?"Please wait…":rec?"Save changes":"Create employee"}</button></div>
       </div>
     </Modal>);
 }
@@ -1090,7 +1105,7 @@ export function StaffModule(){
   if(curUser()) return <DeniedPage/>;
   const L=staffList(); const sec=DB.getObj("security");
   const refresh=()=>force(x=>x+1);
-  const toggle=u=>{ DB.set("staff_users",staffList().map(x=>x.id===u.id?{...x,status:x.status==="active"?"disabled":"active"}:x)); staffLog("staff_status",`${u.name}: ${u.status==="active"?"disabled":"enabled"}`); refresh(); };
+  const toggle=u=>{ if(CLOUD){ updateStaff(u.id,{status:u.status==="active"?"disabled":"active"}).then(()=>{ staffLog("staff_status",`${u.name}: ${u.status==="active"?"disabled":"enabled"}`); refresh(); }).catch(e=>alert(String(e&&e.message||e))); return; } DB.set("staff_users",staffList().map(x=>x.id===u.id?{...x,status:x.status==="active"?"disabled":"active"}:x)); staffLog("staff_status",`${u.name}: ${u.status==="active"?"disabled":"enabled"}`); refresh(); };
   const log=(DB.get("staff_log")||[]).filter(x=>!fil||x.userId===fil).slice(-300).reverse();
   const roleLbl=r=>ROLE_DEFS[r]?ROLE_DEFS[r].label:r;
   const th={textAlign:"left",fontSize:12.5,fontWeight:700,color:"var(--as-text-2)",textTransform:"uppercase",letterSpacing:.4,padding:"8px 10px",borderBottom:"1px solid var(--as-border)"};

@@ -1,8 +1,8 @@
-// AryanaSoft: cloud login screens (Owner login, Staff login, naya account, forgot / new password).
-// Purani dark login screen ka hi look (lg-* classes) istemal hota hai.
-import { Eye, EyeOff, KeyRound, LockKeyhole, Mail, Store, UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { codeAvailable, lastCompanyCode, loginOwner, loginStaff, niceError, rememberCompanyCode, sendReset, setNewPassword, signUpCompany } from "../lib/cloud.js";
+// AryanaSoft: cloud sign-in screens (one sign-in form for owner and staff, create company, forgot / new password).
+// Uses the same dark look (lg-* classes) as the original login screen.
+import { Eye, EyeOff, LockKeyhole, Mail, Store, UserRound } from "lucide-react";
+import { useState } from "react";
+import { loginAny, niceError, sendReset, setNewPassword, signUpCompany } from "../lib/cloud.js";
 import { passwordIssue } from "./auth-crypto.jsx";
 import { AuthBrandPanel } from "./auth-screens.jsx";
 
@@ -43,53 +43,37 @@ function Shell({ title, sub, children }) {
   );
 }
 
-const tabBtn = on => ({ flex: 1, height: 38, borderRadius: 8, border: "1px solid " + (on ? "#0ea5e9" : "#2a3750"), cursor: "pointer",
-  background: on ? "rgba(14,165,233,0.15)" : "transparent", color: on ? "#38bdf8" : "#94a3b8", fontWeight: 600, fontSize: 13.5 });
-
-export function CloudAuth({ onLogin, startMode }) {
-  const [mode, setMode] = useState(startMode || "owner");        // owner | staff | signup | forgot
+export function CloudAuth({ onLogin }) {
+  const [mode, setMode] = useState("login");                      // login | signup | forgot
   const [err, setErr] = useState(""); const [ok, setOk] = useState(""); const [busy, setBusy] = useState(false);
   const [showPw, setShowPw] = useState(false);
-  const [f, setF] = useState({ email: "", password: "", code: lastCompanyCode(), username: "", name: "", owner: "", confirm: "" });
-  const [avail, setAvail] = useState(null);                       // null | true | false (Company Code)
-  const timer = useRef(null);
+  const [f, setF] = useState({ id: "", email: "", password: "", name: "", owner: "", confirm: "" });
   const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setErr(""); setOk(""); };
   const go = m => { setMode(m); setErr(""); setOk(""); setShowPw(false); };
-
-  useEffect(() => {
-    if (mode !== "signup") return; setAvail(null);
-    const c = f.code.trim().toLowerCase(); if (!/^[a-z0-9][a-z0-9-]{2,29}$/.test(c)) return;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => { codeAvailable(c).then(setAvail).catch(() => setAvail(null)); }, 400);
-    return () => clearTimeout(timer.current);
-  }, [f.code, mode]);
 
   async function run(fn) {
     if (busy) return; setBusy(true); setErr(""); setOk("");
     try { await fn(); } catch (e) { setErr(niceError(e)); } finally { setBusy(false); }
   }
+  const bad = m => { throw new Error("EN: " + m); };
   const submit = () => run(async () => {
-    if (mode === "owner") {
-      if (!f.email.trim() || !f.password) throw new Error("VALIDATION: Email aur password likhein");
-      await loginOwner(f.email, f.password); onLogin();
-    } else if (mode === "staff") {
-      if (!f.code.trim() || !f.username.trim() || !f.password) throw new Error("VALIDATION: Company Code, username aur password likhein");
-      await loginStaff(f.code, f.username, f.password); rememberCompanyCode(f.code); onLogin();
+    if (mode === "login") {
+      if (!f.id.trim() || !f.password) bad("Enter your email or username and your password.");
+      await loginAny(f.id, f.password); onLogin();
     } else if (mode === "signup") {
-      if (!f.name.trim()) throw new Error("VALIDATION: Dukaan / company ka naam likhein");
-      if (!/^[a-z0-9][a-z0-9-]{2,29}$/.test(f.code.trim().toLowerCase())) throw new Error("VALIDATION: Company Code 3 se 30 harf (a-z, 0-9, -) ka ho");
-      if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) throw new Error("VALIDATION: Sahi email likhein");
-      const pi = passwordIssue(f.password, f.email); if (pi) throw new Error("VALIDATION: " + pi);
-      if (f.password !== f.confirm) throw new Error("VALIDATION: Dono password ek jaise nahi hain");
-      await signUpCompany({ email: f.email, password: f.password, code: f.code, name: f.name.trim(), ownerName: f.owner.trim() || "Owner",
+      if (!f.name.trim()) bad("Enter your shop or company name.");
+      if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) bad("Enter a valid email address.");
+      const pi = passwordIssue(f.password, f.email); if (pi) bad(pi);
+      if (f.password !== f.confirm) bad("The two passwords do not match.");
+      await signUpCompany({ email: f.email, password: f.password, name: f.name.trim(), ownerName: f.owner.trim() || "Owner",
         settings: { currency: "Rs.", fyStartMonth: 1, email: f.email.trim().toLowerCase() } });
-      rememberCompanyCode(f.code); onLogin();
+      onLogin();
     } else {
-      if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) throw new Error("VALIDATION: Apni email likhein");
-      await sendReset(f.email); setOk("Agar ye email maujood hai to password badalne ka link bhej diya gaya hai. Email check karein.");
+      if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) bad("Enter the email address of the owner account.");
+      await sendReset(f.email); setOk("If this email has an account, a link to set a new password has been sent. Please check your inbox.");
     }
   });
-  const eye = <button type="button" tabIndex={-1} onClick={() => setShowPw(s => !s)} aria-label="show password"
+  const eye = <button type="button" tabIndex={-1} onClick={() => setShowPw(s => !s)} aria-label="Show password"
     style={{ position: "absolute", right: 10, top: 9, width: 30, height: 30, border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
     {showPw ? <EyeOff size={18} color="#64748b" /> : <Eye size={18} color="#64748b" />}</button>;
   const pw = (label, key, ph, auto) => (
@@ -97,77 +81,70 @@ export function CloudAuth({ onLogin, startMode }) {
       <input className="lg-in" data-pt={"cloud-" + key} type={showPw ? "text" : "password"} value={f[key]} onChange={e => set(key, e.target.value)} placeholder={ph} autoComplete={auto} {...noAuto} />{eye}
     </Field>);
   const email = <Field label="Email" icon={<Mail {...ico} />}>
-    <input className="lg-in" data-pt="cloud-email" type="email" value={f.email} onChange={e => set("email", e.target.value)} placeholder="aap@example.com" autoComplete="email" {...noAuto} /></Field>;
-  const code = (hint) => <Field label="Company Code" icon={<KeyRound {...ico} />} hint={hint}>
-    <input className="lg-in" data-pt="cloud-code" value={f.code} onChange={e => set("code", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} placeholder="jaise: aryana-store" maxLength={30} {...noAuto} /></Field>;
+    <input className="lg-in" data-pt="cloud-email" type="email" value={f.email} onChange={e => set("email", e.target.value)} placeholder="you@example.com" autoComplete="email" {...noAuto} /></Field>;
   const main = (txt, busyTxt) => <button className="lg-btn" data-pt="cloud-submit" onClick={submit} disabled={busy} style={busy ? { opacity: 0.7, cursor: "wait" } : undefined}>{busy ? busyTxt : txt}</button>;
   const link = (txt, m) => <span data-pt={"cloud-to-" + m} onClick={() => go(m)} style={{ fontSize: 13, color: "#38bdf8", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>{txt}</span>;
   const enter = e => { if (e.key === "Enter") submit(); };
 
   if (mode === "signup") return (
-    <Shell title="Nayi Company Banayein" sub="14 din ka free trial. Aap Owner banenge.">
+    <Shell title="Create Your Company" sub="Free 14-day trial. You will be the Owner.">
       <div onKeyDown={enter}>
-        <Field label="Dukaan / Company ka naam" icon={<Store {...ico} />}><input className="lg-in" data-pt="cloud-name" value={f.name} onChange={e => set("name", e.target.value)} placeholder="Shop name" autoFocus /></Field>
-        {code(avail === true ? "✔ Ye code khali hai" : avail === false ? "✖ Ye code pehle se le liya gaya hai" : "Staff login ke waqt ye code chahiye hoga (3-30 harf, a-z 0-9 -)")}
-        <Field label="Aap ka naam" icon={<UserRound {...ico} />}><input className="lg-in" data-pt="cloud-owner" value={f.owner} onChange={e => set("owner", e.target.value)} placeholder="Owner name" /></Field>
+        <Field label="Shop / Company name" icon={<Store {...ico} />}><input className="lg-in" data-pt="cloud-name" value={f.name} onChange={e => set("name", e.target.value)} placeholder="Shop name" autoFocus /></Field>
+        <Field label="Your name" icon={<UserRound {...ico} />}><input className="lg-in" data-pt="cloud-owner" value={f.owner} onChange={e => set("owner", e.target.value)} placeholder="Owner name" /></Field>
         {email}
         {pw("Password", "password", "Password", "new-password")}
-        {pw("Password dobara", "confirm", "Re-enter password", "new-password")}
+        {pw("Confirm password", "confirm", "Re-enter password", "new-password")}
         <Msg kind="err">{err}</Msg>
-        {main("Company Banayein", "Ban rahi hai…")}
-        <div style={{ textAlign: "center", marginTop: 14 }}>{link("← Wapas login", "owner")}</div>
+        {main("Create Company", "Creating…")}
+        <div style={{ textAlign: "center", marginTop: 14 }}>{link("← Back to sign in", "login")}</div>
       </div>
     </Shell>);
 
   if (mode === "forgot") return (
-    <Shell title="Password Bhool Gaye?" sub="Owner ki email likhein, hum link bhejenge">
+    <Shell title="Forgot Password?" sub="Enter the owner email and we will send a reset link">
       <div onKeyDown={enter}>
         {email}<Msg kind="err">{err}</Msg><Msg kind="ok">{ok}</Msg>
-        {main("Link Bhejein", "Bhej rahe hain…")}
-        <div style={{ textAlign: "center", marginTop: 14 }}>{link("← Wapas login", "owner")}</div>
-        <div style={{ textAlign: "center", marginTop: 10, fontSize: 12, color: "#64748b" }}>Staff apna password bhool jaye to Owner se kahe ke Staff screen se naya password bana de.</div>
+        {main("Send Reset Link", "Sending…")}
+        <div style={{ textAlign: "center", marginTop: 14 }}>{link("← Back to sign in", "login")}</div>
+        <div style={{ textAlign: "center", marginTop: 10, fontSize: 12, color: "#64748b" }}>Staff: if you forgot your password, ask your owner to set a new one from the Staff page.</div>
       </div>
     </Shell>);
 
   return (
-    <Shell title="AryanaSoft" sub="Apne software me login karein">
+    <Shell title="AryanaSoft" sub="Sign in to your software">
       <div onKeyDown={enter}>
-        <div style={{ display: "flex", gap: 8, marginBottom: 18 }}>
-          <button type="button" data-pt="cloud-tab-owner" style={tabBtn(mode === "owner")} onClick={() => go("owner")}>Owner Login</button>
-          <button type="button" data-pt="cloud-tab-staff" style={tabBtn(mode === "staff")} onClick={() => go("staff")}>Staff Login</button>
-        </div>
-        {mode === "owner" ? email : <>
-          {code()}
-          <Field label="Username" icon={<UserRound {...ico} />}><input className="lg-in" data-pt="cloud-username" value={f.username} onChange={e => set("username", e.target.value.toLowerCase())} placeholder="Enter username" autoComplete="username" {...noAuto} /></Field></>}
+        <Field label="Email or Username" icon={<UserRound {...ico} />}>
+          <input className="lg-in" data-pt="cloud-id" value={f.id} onChange={e => set("id", e.target.value)} placeholder="Email (owner) or username (staff)" autoComplete="username" {...noAuto} autoFocus />
+        </Field>
         {pw("Password", "password", "Enter password", "current-password")}
         <Msg kind="err">{err}</Msg>
-        {main("Sign In to Software", "Signing in…")}
+        {main("Sign In", "Signing in…")}
         <div style={{ textAlign: "center", marginTop: 14, display: "flex", justifyContent: "center", gap: 22, flexWrap: "wrap" }}>
-          {mode === "owner" && link("Password bhool gaye?", "forgot")}
-          {link("Nayi company banayein", "signup")}
+          {link("Forgot password?", "forgot")}
+          {link("Create a new company", "signup")}
         </div>
       </div>
     </Shell>);
 }
 
-// Email ke link se wapas aane par: naya password
+// Shown when the owner comes back from the reset-password email link
 export function NewPasswordScreen({ onDone }) {
   const [p, setP] = useState(""); const [c, setC] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const save = async () => {
-    if (busy) return; const pi = passwordIssue(p, ""); if (pi) { setErr(pi); return; } if (p !== c) { setErr("Dono password ek jaise nahi hain"); return; }
+    if (busy) return; const pi = passwordIssue(p, ""); if (pi) { setErr(pi); return; } if (p !== c) { setErr("The two passwords do not match."); return; }
     setBusy(true); try { await setNewPassword(p); onDone(); } catch (e) { setErr(niceError(e)); } finally { setBusy(false); }
   };
   return (
-    <Shell title="Naya Password" sub="Apna naya password likhein">
+    <Shell title="New Password" sub="Enter your new password">
       <div onKeyDown={e => { if (e.key === "Enter") save(); }}>
-        <Field label="Naya password" icon={<LockKeyhole {...ico} />}><input className="lg-in" data-pt="cloud-newpw" type="password" value={p} onChange={e => { setP(e.target.value); setErr(""); }} autoComplete="new-password" autoFocus /></Field>
-        <Field label="Dobara likhein" icon={<LockKeyhole {...ico} />}><input className="lg-in" data-pt="cloud-newpw2" type="password" value={c} onChange={e => { setC(e.target.value); setErr(""); }} autoComplete="new-password" /></Field>
+        <Field label="New password" icon={<LockKeyhole {...ico} />}><input className="lg-in" data-pt="cloud-newpw" type="password" value={p} onChange={e => { setP(e.target.value); setErr(""); }} autoComplete="new-password" autoFocus /></Field>
+        <Field label="Confirm new password" icon={<LockKeyhole {...ico} />}><input className="lg-in" data-pt="cloud-newpw2" type="password" value={c} onChange={e => { setC(e.target.value); setErr(""); }} autoComplete="new-password" /></Field>
         <Msg kind="err">{err}</Msg>
-        <button className="lg-btn" data-pt="cloud-savepw" onClick={save} disabled={busy}>{busy ? "Save ho raha hai…" : "Password Save Karein"}</button>
+        <button className="lg-btn" data-pt="cloud-savepw" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save Password"}</button>
       </div>
     </Shell>);
 }
 
 export function CloudBoot() {
-  return <div className="lg-wrap"><div style={{ margin: "auto", color: "#94a3b8", fontSize: 14 }}>Load ho raha hai…</div></div>;
+  return <div className="lg-wrap"><div style={{ margin: "auto", color: "#94a3b8", fontSize: 14 }}>Loading…</div></div>;
 }
