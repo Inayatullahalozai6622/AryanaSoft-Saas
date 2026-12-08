@@ -113,8 +113,8 @@ export function CloudAuth({ onLogin }) {
   return (
     <Shell title="AryanaSoft" sub="Sign in to your software">
       <div onKeyDown={enter}>
-        <Field label="Email or Username" icon={<UserRound {...ico} />}>
-          <input className="lg-in" data-pt="cloud-id" value={f.id} onChange={e => set("id", e.target.value)} placeholder="Email (owner) or username (staff)" autoComplete="username" {...noAuto} autoFocus />
+        <Field label="Email or Login ID" icon={<UserRound {...ico} />}>
+          <input className="lg-in" data-pt="cloud-id" value={f.id} onChange={e => set("id", e.target.value)} placeholder="Owner: email   Staff: username@company" autoComplete="username" {...noAuto} autoFocus />
         </Field>
         {pw("Password", "password", "Enter password", "current-password")}
         <Msg kind="err">{err}</Msg>

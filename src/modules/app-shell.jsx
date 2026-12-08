@@ -1043,7 +1043,7 @@ function StaffEditor({id,onClose,onSaved}){
         {tab==="details"&&<div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 12px"}}>
             <div><Label>Name</Label><input data-pt="f-name" value={f.name} onChange={e=>set("name",e.target.value)} style={_stInp}/></div>
-            <div><Label>Username</Label><input data-pt="f-user" value={f.username} onChange={e=>set("username",e.target.value)} autoComplete="off" style={_stInp}/></div>
+            <div><Label>{CLOUD?`Username (Login ID: ${normUser(f.username)||"username"}@${(DB.getObj("company")||{}).code||"company"})`:"Username"}</Label><input data-pt="f-user" value={f.username} onChange={e=>set("username",e.target.value)} autoComplete="off" style={_stInp}/></div>
             <div><Label>{rec?"New password (leave empty to keep)":"Password"}</Label><input data-pt="f-pass" type="password" value={f.password} onChange={e=>set("password",e.target.value)} autoComplete="new-password" style={_stInp}/></div>
             <div><Label>Role (sets the default options)</Label>
               <select data-pt="f-role" value={f.role} onChange={e=>setRole(e.target.value)} style={_stInp}>{Object.keys(ROLE_DEFS).map(k=><option key={k} value={k}>{ROLE_DEFS[k].label}</option>)}</select></div>
@@ -1120,11 +1120,11 @@ export function StaffModule(){
       <div style={{display:"flex",gap:4,borderBottom:"1px solid var(--as-border)",marginBottom:10}}>
         {[["staff","Employees"],["att","Attendance"],["adv","Advances"],["sal","Salary"],["stm","Statement"],["log","Activity log"]].map(([k,l])=><button key={k} type="button" data-pt={"st-tab-"+k} onClick={()=>setTab(k)} style={{height:32,padding:"0 14px",border:"none",borderBottom:tab===k?"2px solid #2563EB":"2px solid transparent",background:"transparent",color:tab===k?"#1D4ED8":C.slate[500],fontWeight:600,fontSize:13,cursor:"pointer"}}>{l}</button>)}</div>
       {tab==="staff"&&<table style={{width:"100%",borderCollapse:"collapse",background:"#fff",borderRadius:8}}>
-        <thead><tr><th style={th}>Name</th><th style={th}>Username</th><th style={th}>Role</th><th style={th}>Salary</th><th style={th}>Status</th><th style={th}>Last sign-in</th><th style={{...th,textAlign:"right"}}>Actions</th></tr></thead>
+        <thead><tr><th style={th}>Name</th><th style={th}>{CLOUD?"Login ID":"Username"}</th><th style={th}>Role</th><th style={th}>Salary</th><th style={th}>Status</th><th style={th}>Last sign-in</th><th style={{...th,textAlign:"right"}}>Actions</th></tr></thead>
         <tbody>{L.length===0&&<tr><td colSpan={7} style={{...td,textAlign:"center",color:"var(--as-text-3)",padding:30}}>No employees yet. Create one with "+ New Employee".</td></tr>}
           {L.map(u=><tr key={u.id} data-pt={"staff-row-"+u.username}>
             <td style={td}><b>{u.name}</b>{u.approver&&<span style={{marginLeft:8,fontSize:11.5,background:"#DBEAFE",color:"#1D4ED8",borderRadius:8,padding:"1px 7px"}}>Approver</span>}</td>
-            <td style={td}>{u.username}</td><td style={td}>{roleLbl(u.role)}{Object.keys(u.perms||{}).length>0&&<span style={{marginLeft:6,fontSize:12,color:"#B45309"}}>({Object.keys(u.perms).length} custom)</span>}</td>
+            <td style={td}>{CLOUD&&u.cloud?`${u.username}@${(DB.getObj("company")||{}).code||""}`:u.username}</td><td style={td}>{roleLbl(u.role)}{Object.keys(u.perms||{}).length>0&&<span style={{marginLeft:6,fontSize:12,color:"#B45309"}}>({Object.keys(u.perms).length} custom)</span>}</td>
             <td style={td}>{Number(u.salary)>0?`${fmtAmt(u.salary)}${u.salaryType==="daily"?" /day":" /mo"}`:"—"}</td>
             <td style={td}><span style={{color:u.status==="active"?C.green[700]:C.red[600],fontWeight:600}}>{u.status==="active"?"Active":"Disabled"}</span></td>
             <td style={td}>{u.lastLogin?new Date(u.lastLogin).toLocaleString():"—"}</td>

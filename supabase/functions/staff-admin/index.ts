@@ -63,7 +63,7 @@ async function createStaff(c: Clients, company: { id: string; code: string }, b:
   need(USERNAME_RE.test(username), 400, "VALIDATION: username must be 3 to 30 characters (a-z, 0-9, dot, dash, underscore)");
   need(ROLES.includes(b.role), 400, "VALIDATION: invalid role");
   checkPw(b.password);
-  const email = `${username}@staff.aryanasoft.app`;   // one global username, no company code needed at login
+  const email = `${username}@${company.code}.aryanasoft.app`;   // staff Login ID = username@company
   const { data: made, error: me } = await c.admin.auth.admin.createUser({ email, password: b.password, email_confirm: true });
   if (me || !made?.user) {
     const m = dbMsg(me);

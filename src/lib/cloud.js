@@ -8,7 +8,8 @@ import { setCurrentUser } from "../modules/permissions.jsx";
 export const CLOUD = !!supabase;
 export let CTX = null;                      // my_context() ka latest jawab
 
-const staffEmail = user => `${String(user).trim().toLowerCase()}@staff.aryanasoft.app`;
+// Staff Login ID looks like  sara@aryana-store  (username@company). Behind the scenes it is stored as sara@aryana-store.aryanasoft.app
+const staffEmail = id => `${String(id).trim().toLowerCase()}.aryanasoft.app`;
 
 // Server errors -> plain English messages for the screen
 const SERVER_TEXT = [
@@ -16,7 +17,7 @@ const SERVER_TEXT = [
   [/ALREADY/, "This account already has a company."],
   [/COMPANY_SUSPENDED|SUSPENDED/, "This company is currently suspended or its trial has ended. Please contact support."],
   [/DISABLED/, "Your account has been disabled. Please contact your owner."],
-  [/EXISTS/, "This username is already taken. Please choose another one."],
+  [/EXISTS/, "This username is already used in your company. Please choose another one."],
   [/LIMIT: user/, "The user limit for your plan has been reached. Please upgrade your plan."],
   [/NOT_ALLOWED: .*login/, "Please sign in first."],
   [/NOT_ALLOWED: .*owner/, "Only the owner can do this."],
@@ -88,20 +89,23 @@ export async function loginOwner(email, password) {
   const { error } = await supabase.auth.signInWithPassword({ email: String(email).trim().toLowerCase(), password });
   if (error) throw error; return finishLogin(password);
 }
-// One login box: an "@" means the owner's email, otherwise it is a staff username
+// One login box. A real email (has a dot after the @) is an owner; "username@company" is a staff Login ID.
 export async function loginAny(idText, password) {
   const id = String(idText || "").trim().toLowerCase();
-  const email = id.includes("@") ? id : staffEmail(id);
+  const isStaffId = /^[^@\s]+@[^@.\s]+$/.test(id);
+  const email = isStaffId ? staffEmail(id) : id;
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw error; return finishLogin(password);
 }
 
 // Naya owner + nayi company (trial)
-const slug = n => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20);
+const slug = n => String(n || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/g, "");
+// Short readable company code from the shop name (shop name "Test Shop" -> "test-shop"); a number is added only if it is taken.
 async function freeCode(name) {
   const base = slug(name).length >= 3 ? slug(name) : "shop";
-  for (let i = 0; i < 8; i++) {
-    const c = base + "-" + Math.random().toString(36).slice(2, 6);
+  if (await codeAvailable(base)) return base;
+  for (let i = 0; i < 12; i++) {
+    const c = base + (i < 6 ? String(2 + i) : Math.floor(100 + Math.random() * 900));
     if (await codeAvailable(c)) return c;
   }
   throw new Error("EN: Could not prepare your company. Please try again.");
