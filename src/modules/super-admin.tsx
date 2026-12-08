@@ -4,7 +4,7 @@ import { Building2, LogOut, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { adminResetOwner } from "../lib/staffApi.ts";
 import { AdminCompany, listCompanies, updateCompany } from "../lib/adminApi.ts";
-import { cloudLogout } from "../lib/cloud.js";
+import { cloudLogout, hasOwnCompany, openOwnCompany } from "../lib/cloud.js";
 import { AS_LOGO_ICON, AS_LOGO_WORD, C, PG_BG, SB_BG, SB_BORDER, TB_BG, TB_BORDER } from "./layout.jsx";
 import { Btn, Inp, Label, Modal, Sel, TD, TR, Tbl } from "./ui-kit.jsx";
 
@@ -76,7 +76,7 @@ function ManageModal({ co, onClose, onSaved }: { co: AdminCompany; onClose: () =
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 14px" }}>
           <div><Label>Status</Label>
-            <Sel value={status} onChange={v => setStatus(v as AdminCompany["status"])}>
+            <Sel value={status} onChange={(v: string) => setStatus(v as AdminCompany["status"])}>
               <option value="trial">Trial</option><option value="active">Active</option><option value="suspended">Suspended</option></Sel></div>
           <div><Label>Plan</Label>
             <Sel value={plan} onChange={setPlan}>{PLANS.map(p => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</Sel></div>
@@ -119,7 +119,7 @@ function CompaniesPage() {
   const [rows, setRows] = useState<AdminCompany[] | null>(null);
   const [err, setErr] = useState(""); const [q, setQ] = useState(""); const [tab, setTab] = useState("all");
   const [open, setOpen] = useState<AdminCompany | null>(null); const [toast, setToast] = useState("");
-  const load = useCallback(() => { listCompanies().then(r => { setRows(r); setErr(""); }).catch(e => setErr(String(e.message || e))); }, []);
+  const load = useCallback(() => { listCompanies().then(r => { setRows(r); setErr(""); }).catch((e: Error) => setErr(String(e.message || e))); }, []);
   useEffect(() => { load(); }, [load]);
 
   const stats = useMemo(() => {
@@ -152,7 +152,7 @@ function CompaniesPage() {
           <div style={{ flex: 1 }} />
           <div style={{ position: "relative", width: 240 }}>
             <Search size={15} color="#94a3b8" style={{ position: "absolute", left: 10, top: 10 }} />
-            <input data-pt="admin-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search company name"
+            <input data-pt="admin-search" value={q} onChange={(e: { target: { value: string } }) => setQ(e.target.value)} placeholder="Search company name"
               style={{ width: "100%", height: 34, border: "1px solid var(--as-border)", borderRadius: 6, padding: "0 10px 0 32px", fontSize: 13 }} />
           </div>
           <Btn variant="ghost" size="md" onClick={load}>Refresh</Btn>
@@ -187,6 +187,9 @@ export function SuperAdminApp() {
         <div style={{ fontSize: 13, opacity: 0.85, flex: 1 }}>{now}</div>
         <div style={{ fontSize: 13.5, fontWeight: 700, flex: 1, textAlign: "center" }}>Super Admin Console</div>
         <div style={{ flex: 1, display: "flex", justifyContent: "flex-end" }}>
+          {hasOwnCompany() && <button type="button" data-pt="admin-open-company" onClick={openOwnCompany}
+            style={{ height: 28, padding: "0 12px", marginRight: 8, borderRadius: 6, border: "1px solid rgba(255,255,255,.4)", background: "transparent", color: "#fff", fontSize: 13, cursor: "pointer" }}>
+            Open my company software</button>}
           <button type="button" data-pt="admin-signout" onClick={out}
             style={{ display: "flex", alignItems: "center", gap: 6, height: 28, padding: "0 12px", borderRadius: 6, border: "1px solid rgba(255,255,255,.4)", background: "transparent", color: "#fff", fontSize: 13, cursor: "pointer" }}>
             <LogOut size={14} /> Sign Out</button>

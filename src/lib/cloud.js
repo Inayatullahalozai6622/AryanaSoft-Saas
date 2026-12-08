@@ -75,12 +75,24 @@ async function finishLogin(pw) {
   const ctx = await loadContext();
   if (!ctx.has_company && ctx.platform_admin) { CTX = ctx; return ctx; }   // super admin has no company of its own
   if (!ctx.has_company) { await supabase.auth.signOut(); throw new Error("EN: No company is linked to this login."); }
+  if (!ctx.company.active && ctx.platform_admin) { CTX = ctx; return ctx; }   // a super admin must never be locked out by its own company status
   if (!ctx.company.active) { await supabase.auth.signOut(); throw new Error("SUSPENDED"); }
   hydrate(ctx, pw); return ctx;
 }
 
 // Boot par purana session wapas lana. null = login dikhao
-export const isAdminSession = () => !!(CTX && CTX.platform_admin && !CTX.has_company);
+// A super admin lands in the Super Admin Console, even if the same account also owns a company.
+// Such an account can open its own company software with the button in the console (remembered for this tab only), or add ?admin=1 to the address to come back.
+export const isAdminSession = () => {
+  if (!(CTX && CTX.platform_admin)) return false;
+  if (!CTX.has_company) return true;
+  try {
+    if (new URLSearchParams(window.location.search).get("admin") === "1") { sessionStorage.removeItem("as_mode"); return true; }
+    return sessionStorage.getItem("as_mode") !== "company";
+  } catch { return true; }
+};
+export const hasOwnCompany = () => !!(CTX && CTX.has_company);
+export const openOwnCompany = () => { try { sessionStorage.setItem("as_mode", "company"); } catch { /* ignore */ } window.location.replace(window.location.pathname); };
 
 export async function restoreSession() {
   const { data } = await supabase.auth.getSession();
