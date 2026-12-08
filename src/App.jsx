@@ -10,7 +10,8 @@ import { todayS } from "./modules/dates-entries.jsx";
 import { DB } from "./modules/db.jsx";
 import { FontLink } from "./modules/layout.jsx";
 import { CloudAuth, CloudBoot, NewPasswordScreen } from "./modules/cloud-auth.jsx";
-import { CLOUD, onRecovery, restoreSession } from "./lib/cloud.js";
+import { SuperAdminApp } from "./modules/super-admin.tsx";
+import { CLOUD, isAdminSession, onRecovery, restoreSession } from "./lib/cloud.js";
 import { SuccessAnimHost, ToastHost } from "./modules/toast.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -64,7 +65,7 @@ export default function App() {
   useEffect(()=>{
     if(!CLOUD) return; let off=false;
     const un=onRecovery(()=>{ if(!off) setScreen("newpass"); });
-    restoreSession().then(ctx=>{ if(!off) setScreen(s=>s==="newpass"?s:(ctx?"app":"clogin")); }).catch(()=>{ if(!off) setScreen(s=>s==="newpass"?s:"clogin"); });
+    restoreSession().then(ctx=>{ if(!off) setScreen(s=>s==="newpass"?s:(ctx?(isAdminSession()?"admin":"app"):"clogin")); }).catch(()=>{ if(!off) setScreen(s=>s==="newpass"?s:"clogin"); });
     return ()=>{ off=true; un(); };
   },[]);
   return (
@@ -72,7 +73,8 @@ export default function App() {
     <>
       <FontLink/>
       {screen==="boot" && <CloudBoot/>}
-      {screen==="clogin" && <CloudAuth onLogin={()=>setScreen("app")}/>}
+      {screen==="clogin" && <CloudAuth onLogin={()=>setScreen(isAdminSession()?"admin":"app")}/>}
+      {screen==="admin" && <SuperAdminApp/>}
       {screen==="newpass" && <NewPasswordScreen onDone={()=>window.location.replace(window.location.origin)}/>}
       {screen==="setup" && <SetupWizard onDone={()=>setScreen("login")}/>}
       {screen==="login" && <LoginScreen onLogin={()=>setScreen("app")}/>}

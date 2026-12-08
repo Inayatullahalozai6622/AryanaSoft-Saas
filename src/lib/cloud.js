@@ -73,12 +73,15 @@ export function hydrate(ctx, pw) {
 
 async function finishLogin(pw) {
   const ctx = await loadContext();
+  if (!ctx.has_company && ctx.platform_admin) { CTX = ctx; return ctx; }   // super admin has no company of its own
   if (!ctx.has_company) { await supabase.auth.signOut(); throw new Error("EN: No company is linked to this login."); }
   if (!ctx.company.active) { await supabase.auth.signOut(); throw new Error("SUSPENDED"); }
   hydrate(ctx, pw); return ctx;
 }
 
 // Boot par purana session wapas lana. null = login dikhao
+export const isAdminSession = () => !!(CTX && CTX.platform_admin && !CTX.has_company);
+
 export async function restoreSession() {
   const { data } = await supabase.auth.getSession();
   if (!data || !data.session) return null;
