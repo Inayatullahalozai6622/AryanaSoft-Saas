@@ -1,5 +1,6 @@
 // AryanaSoft: module "app-shell" (auto-split from the original single file; code unchanged)
 
+import { CLOUD, cloudLogout } from "../lib/cloud.js";
 import { Bell, Calculator, ChevronDown, LockKeyhole, LogOut, Phone, Settings } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { normUser, passwordIssue, passwordStrength, randHex } from "./auth-crypto.jsx";
@@ -603,7 +604,7 @@ export function AppShell() {
             <div style={{textAlign:"center",fontSize:13,color:"var(--as-text-2)",marginBottom:20}}>Are you sure?</div>
             <div style={{display:"flex",gap:10}}>
               <Btn onClick={()=>setLogout(false)} variant="ghost" size="md" style={{flex:1}}>Cancel</Btn>
-              <Btn onClick={()=>{localStorage.removeItem("as_con");localStorage.removeItem("as_key");window.location.reload();}}
+              <Btn onClick={()=>{localStorage.removeItem("as_con");localStorage.removeItem("as_key");if(CLOUD){ cloudLogout().finally(()=>window.location.reload()); } else window.location.reload();}}
                 variant="primary" size="md" style={{flex:1}}>Sign Out</Btn>
             </div>
           </div>

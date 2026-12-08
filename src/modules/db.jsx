@@ -13,7 +13,10 @@ import { CUR_ID, PROTECT_KEYS, curUser, staffDeny, staffGuard, staffSnap } from 
 import { cancelReturnCore0 } from "./sale-return.jsx";
 
 // ── DATABASE — stable singleton, no re-reads ──────────────────
-export const DB_KEY = "aryanasoft_v1";
+export let DB_KEY = "aryanasoft_v1";
+
+// Cloud mode: every company gets its own browser-cache key so two companies on one computer never mix.
+export function dbUseCompany(id){ DB_KEY = id ? "aryanasoft_v1_"+id : "aryanasoft_v1"; _dbCache = null; }
 
 export let _dbCache = null;
 

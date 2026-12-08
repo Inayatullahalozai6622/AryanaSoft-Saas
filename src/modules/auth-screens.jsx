@@ -166,7 +166,7 @@ export function SetupWizard({onDone}) {
 
 
 // Left brand panel shared by the Login screen and the first-run Setup Wizard
-function AuthBrandPanel({h}) {
+export function AuthBrandPanel({h}) {
   return (
       <div className="lg-left">
         <div className="lg-inner" style={h?{height:h}:undefined}>

@@ -9,6 +9,8 @@ import { LoginScreen, SetupWizard } from "./modules/auth-screens.jsx";
 import { todayS } from "./modules/dates-entries.jsx";
 import { DB } from "./modules/db.jsx";
 import { FontLink } from "./modules/layout.jsx";
+import { CloudAuth, CloudBoot, NewPasswordScreen } from "./modules/cloud-auth.jsx";
+import { CLOUD, onRecovery, restoreSession } from "./lib/cloud.js";
 import { SuccessAnimHost, ToastHost } from "./modules/toast.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -56,12 +58,22 @@ function installDoubleClickGuard(){
 }
 
 export default function App() {
-  const [screen,setScreen] = useState(()=>DB.isSetup()?"login":"setup");
+  const [screen,setScreen] = useState(()=>CLOUD?"boot":(DB.isSetup()?"login":"setup"));
   useEffect(()=>{ installDoubleClickGuard(); },[]);
+  // Cloud mode: purana login session wapas lana + "password reset" email ka link pakarna
+  useEffect(()=>{
+    if(!CLOUD) return; let off=false;
+    const un=onRecovery(()=>{ if(!off) setScreen("newpass"); });
+    restoreSession().then(ctx=>{ if(!off) setScreen(s=>s==="newpass"?s:(ctx?"app":"clogin")); }).catch(()=>{ if(!off) setScreen(s=>s==="newpass"?s:"clogin"); });
+    return ()=>{ off=true; un(); };
+  },[]);
   return (
     <RootGuard>
     <>
       <FontLink/>
+      {screen==="boot" && <CloudBoot/>}
+      {screen==="clogin" && <CloudAuth onLogin={()=>setScreen("app")}/>}
+      {screen==="newpass" && <NewPasswordScreen onDone={()=>window.location.replace(window.location.origin)}/>}
       {screen==="setup" && <SetupWizard onDone={()=>setScreen("login")}/>}
       {screen==="login" && <LoginScreen onLogin={()=>setScreen("app")}/>}
       {screen==="app"   && <div className="num-font" style={{display:"contents"}}><ToastHost/><SuccessAnimHost/><ApprovalHost/><IdleLock/><AppShell/></div>}
