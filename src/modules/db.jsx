@@ -79,10 +79,14 @@ if(typeof window!=="undefined" && !window.__as_storage_guard){
   window.addEventListener("storage",e=>{ if(e.key===DB_KEY && e.storageArea===window.localStorage) dbMarkStale(); });
 }
 
+// Cloud mode: called after every successful local save so the change can be sent to the server
+let _saveHook = null;
+export function dbSetSaveHook(fn){ _saveHook = fn; }
+
 export function dbSave() {
   if(_staleTab) return false;           // never overwrite data another window saved
   if(_saveDepth>0){ _savePending=true; return true; }
-  try { localStorage.setItem(DB_KEY, JSON.stringify(_dbCache)); _saveFailed=false; return true; }
+  try { localStorage.setItem(DB_KEY, JSON.stringify(_dbCache)); _saveFailed=false; if(_saveHook){ try{ _saveHook(); }catch{ /* sync problems must never break a local save */ } } return true; }
   catch(e) {
     // Storage full or blocked: tell the user once, never fail silently
     if(!_saveFailed){ _saveFailed=true;

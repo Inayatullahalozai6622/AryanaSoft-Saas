@@ -63,7 +63,11 @@ export function permRoleDefault(role,fid,act){
 
 export function permNorm(act,v){ return (act==="edit"||act==="cancel")?(v===true?true:v==="pin"?"pin":false):!!v; }
 
+// Super admin can switch whole modules off for a company (company.features = {module: false}). Missing = ON.
+export function featureOn(fid){ try{ const c=dbLoad().company; return !(c&&c.features&&c.features[fid]===false); }catch{ return true; } }
+
 export function permOf(user,fid,act){
+  if(!featureOn(fid)) return false;
   if(!user) return act==="edit"||act==="cancel"?true:true;
   if(user.disabled) return false;
   const f=PERM_FEAT[fid]; if(!f) return false;
@@ -86,6 +90,7 @@ export function curUser(){ if(!CUR_ID) return null; const u=staffList().find(x=>
 export function setCurrentUser(id){ CUR_ID=id||null; _apGrant=0; _apCons=false; if(CUR_ID) staffShadowBuild(); else _stShadow=null; }
 
 export function navAllowed(key){
+  if(NAV_PERM[key]&&!featureOn(NAV_PERM[key].split(".")[0])) return false;
   if(!CUR_ID) return true;
   const p=NAV_PERM[key]; if(!p) return false;
   const [f,a]=p.split("."); return permOf(curUser(),f,a)===true;

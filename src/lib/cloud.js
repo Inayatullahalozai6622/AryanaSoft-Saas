@@ -1,6 +1,7 @@
 // Cloud login / company layer. Sirf tab chalta hai jab Supabase ki keys maujood hon (CLOUD = true).
 // Server hi asal malik hai: login, company, staff list sab yahin se aati hai; browser sirf cache rakhta hai.
 import { supabase } from "./supabase.js";
+import { startSync, stopSync } from "./sync.ts";
 import { dbLoad, dbSave, dbUseCompany } from "../modules/db.jsx";
 import { makeAuth } from "../modules/locks.jsx";
 import { setCurrentUser } from "../modules/permissions.jsx";
@@ -63,7 +64,7 @@ export function hydrate(ctx, pw) {
   const d = dbLoad();
   const prevAuth = d.auth && d.auth.cloud && d.auth.hash ? d.auth : null;
   const prevH = {}; (d.staff_users || []).forEach(u => { prevH[u.id] = u; });   // purane local khane (phone, salary, PIN...) bhi bache rahein
-  d.company = { ...(c.settings || {}), name: c.name, currency: c.currency || (c.settings && c.settings.currency) || "Rs.", fyStartMonth: c.fy_start_month || 1, code: c.code, cloud: true };
+  d.company = { ...(c.settings || {}), name: c.name, currency: c.currency || (c.settings && c.settings.currency) || "Rs.", fyStartMonth: c.fy_start_month || 1, code: c.code, features: c.features || {}, cloud: true };
   d.auth = (me.role === "owner" && pw) ? { ...makeAuth("cloud", pw), cloud: true } : (prevAuth || { v: 2, userKey: "cloud", cloud: true });
   d.staff_users = (ctx.staff || []).filter(s => s.role !== "owner").map(s => ({
     ...(prevH[s.id] || {}), id: s.id, name: s.name, username: s.username, userKey: s.username, role: s.role, perms: s.perms || {}, status: s.status, cloud: true, ...((s.id === me.id && pw) ? (({ v, salt, hash }) => ({ v, salt, hash }))(makeAuth(s.username, pw)) : {}) }));
@@ -77,7 +78,9 @@ async function finishLogin(pw) {
   if (!ctx.has_company) { await supabase.auth.signOut(); throw new Error("EN: No company is linked to this login."); }
   if (!ctx.company.active && ctx.platform_admin) { CTX = ctx; return ctx; }   // a super admin must never be locked out by its own company status
   if (!ctx.company.active) { await supabase.auth.signOut(); throw new Error("SUSPENDED"); }
-  hydrate(ctx, pw); return ctx;
+  hydrate(ctx, pw);
+  await startSync(ctx.company.id);   // load this company's business data from the server (or continue from this computer's copy)
+  return ctx;
 }
 
 // Boot par purana session wapas lana. null = login dikhao
@@ -156,5 +159,5 @@ export async function refreshContext() { const ctx = await loadContext(); hydrat
 
 export async function cloudLogout() {
   try { await supabase.auth.signOut(); } catch { /* ignore */ }
-  CTX = null; setCurrentUser(null); dbUseCompany(null);
+  stopSync(); CTX = null; setCurrentUser(null); dbUseCompany(null);
 }

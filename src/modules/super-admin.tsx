@@ -1,11 +1,12 @@
 // AryanaSoft Super Admin Console. Same look as the software: blue top bar, dark sidebar, white cards.
 // The super admin sees only company details (name, plan, users, bill COUNT) - never a company's money, bills or customers.
-import { Building2, LogOut, Search, ShieldCheck } from "lucide-react";
+import { Building2, ClipboardList, LogOut, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { adminResetOwner } from "../lib/staffApi.ts";
-import { AdminCompany, listCompanies, updateCompany } from "../lib/adminApi.ts";
+import { AdminCompany, AuditRow, getFeatures, listAudit, listCompanies, setFeatures, updateCompany } from "../lib/adminApi.ts";
 import { cloudLogout, hasOwnCompany, openOwnCompany } from "../lib/cloud.js";
 import { AS_LOGO_ICON, AS_LOGO_WORD, C, PG_BG, SB_BG, SB_BORDER, TB_BG, TB_BORDER } from "./layout.jsx";
+import { PERM_GROUPS } from "./permissions.jsx";
 import { Btn, Inp, Label, Modal, Sel, TD, TR, Tbl } from "./ui-kit.jsx";
 
 const PLANS = ["trial", "basic", "standard", "pro"];
@@ -114,11 +115,125 @@ function ManageModal({ co, onClose, onSaved }: { co: AdminCompany; onClose: () =
     </Modal>);
 }
 
+// ── Modules on/off for one company ──────────────────────────
+type Group = [string, [string, string, string][]];
+function ModulesModal({ co, onClose, onSaved }: { co: AdminCompany; onClose: () => void; onSaved: (m: string) => void }) {
+  const [off, setOff] = useState<Record<string, boolean> | null>(null);      // key -> true means the module is OFF
+  const [defaults, setDefaults] = useState<Record<string, boolean>>({}); const [plan, setPlan] = useState(co.plan);
+  const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { getFeatures(co.id).then(r => { setOff({ ...r.features }); setDefaults(r.plan_defaults || {}); setPlan(r.plan); }).catch((e: Error) => setErr(e.message)); }, [co.id]);
+  const groups = PERM_GROUPS as Group[];
+  const toggle = (k: string) => setOff(p => { const n = { ...(p || {}) }; if (n[k]) delete n[k]; else n[k] = true; return n; });
+  const setGroup = (g: Group, v: boolean) => setOff(p => { const n = { ...(p || {}) }; g[1].forEach(f => { if (v) n[f[0]] = true; else delete n[f[0]]; }); return n; });
+  const count = off ? Object.keys(off).length : 0;
+  const save = async () => {
+    if (busy || !off) return; setBusy(true); setErr("");
+    try {
+      const payload: Record<string, boolean> = {}; Object.keys(off).forEach(k => { payload[k] = false; });
+      await setFeatures(co.id, payload, reason.trim() || undefined); onSaved(`Modules updated for ${co.name}.`);
+    } catch (e) { setErr(String((e as Error).message || e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={`Modules: ${co.name}`} onClose={onClose} width={760}>
+      <div data-pt="modules-modal">
+        <div style={{ fontSize: 13, color: "var(--as-text-2)", marginBottom: 10 }}>
+          Switch a module <b>off</b> and this company will not see it in the menu, and the server will refuse its work too. The owner then gives each employee permissions inside the modules that are on.
+          {" "}<span data-pt="modules-count" style={{ fontWeight: 700, color: count ? C.amber[700] : C.green[700] }}>{off ? (count ? `${count} module${count === 1 ? "" : "s"} switched off` : "All modules are on") : "Loading…"}</span>
+        </div>
+        {off && (
+          <div style={{ maxHeight: 360, overflowY: "auto", border: "1px solid var(--as-border)", borderRadius: 8 }}>
+            {groups.map(g => (
+              <div key={g[0]} style={{ borderBottom: "1px solid var(--as-border)" }}>
+                <div style={{ display: "flex", alignItems: "center", background: "var(--as-subtle)", padding: "6px 12px" }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, flex: 1 }}>{g[0]}</div>
+                  <Btn variant="ghost" size="xs" onClick={() => setGroup(g, false)}>All on</Btn><span style={{ width: 6 }} />
+                  <Btn variant="ghost" size="xs" onClick={() => setGroup(g, true)}>All off</Btn>
+                </div>
+                {g[1].map(f => {
+                  const on = !off[f[0]];
+                  return (
+                    <label key={f[0]} data-pt={"mod-" + f[0]} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 14px", cursor: "pointer", fontSize: 13.5 }}>
+                      <input type="checkbox" checked={on} onChange={() => toggle(f[0])} style={{ width: 16, height: 16 }} />
+                      <span style={{ flex: 1, color: on ? "var(--as-text)" : "var(--as-text-3)", textDecoration: on ? "none" : "line-through" }}>{f[1]}</span>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: on ? C.green[700] : C.red[600] }}>{on ? "On" : "Off"}</span>
+                    </label>);
+                })}
+              </div>))}
+          </div>)}
+        <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "10px 0" }}>
+          <Btn variant="ghost" size="md" onClick={() => setOff({ ...defaults })}>Use {plan[0].toUpperCase() + plan.slice(1)} plan defaults</Btn>
+          <Btn variant="ghost" size="md" onClick={() => setOff({})}>Turn everything on</Btn>
+        </div>
+        <Label>Reason (saved in the audit log)</Label>
+        <Inp value={reason} onChange={setReason} placeholder="e.g. Basic plan: Quotation and Assets not included" />
+        {err && <div data-pt="modules-err" style={{ marginTop: 8, fontSize: 13, color: C.red[600] }}>{err}</div>}
+        <div style={{ display: "flex", gap: 8, marginTop: 12, justifyContent: "flex-end" }}>
+          <Btn variant="ghost" size="md" onClick={onClose}>Cancel</Btn>
+          <Btn variant="primary" size="md" disabled={busy || !off} onClick={save}><span data-pt="modules-save">{busy ? "Please wait…" : "Save modules"}</span></Btn>
+        </div>
+      </div>
+    </Modal>);
+}
+
+// ── Audit log page ──────────────────────────────────────────
+const ACTION_LABEL: Record<string, string> = {
+  "admin.update_company": "Company updated", "admin.set_features": "Modules changed", "admin.owner_password_reset": "Owner password reset",
+  "staff.add": "Employee added", "staff.update": "Employee changed", "staff.password_reset": "Employee password reset", "company.create": "Company created",
+};
+function describe(r: AuditRow): string {
+  const d = (r.detail || {}) as Record<string, unknown>; const out: string[] = [];
+  if (r.action === "admin.update_company") {
+    (["status", "plan", "trial_ends", "max_users"] as const).forEach(k => { if (d[k] != null) out.push(`${k.replace("_", " ")}: ${d[k]}`); });
+  } else if (r.action === "admin.set_features") {
+    const after = Object.keys((d.after || {}) as object); out.push(after.length ? `Off: ${after.join(", ")}` : "All modules on");
+  } else if (r.action === "admin.owner_password_reset") out.push(`Method: ${d.mode === "temp" ? "temporary password" : "reset link"}`);
+  else if (r.action.startsWith("staff.")) { if (d.username) out.push(String(d.username)); if (d.role) out.push(String(d.role)); if (d.status) out.push(String(d.status)); }
+  else if (r.action === "company.create" && d.code) out.push(`code: ${d.code}`);
+  if (d.reason) out.push(`Reason: ${d.reason}`);
+  return out.join(" · ") || "—";
+}
+const PAGE = 25;
+function AuditPage() {
+  const [rows, setRows] = useState<AuditRow[] | null>(null); const [err, setErr] = useState("");
+  const [q, setQ] = useState(""); const [applied, setApplied] = useState(""); const [page, setPage] = useState(0);
+  useEffect(() => { setRows(null); listAudit(PAGE, page * PAGE, applied).then(r => { setRows(r); setErr(""); }).catch((e: Error) => setErr(e.message)); }, [page, applied]);
+  const total = rows && rows.length ? Number(rows[0].total) : 0;
+  const when = (s: string) => new Date(s).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (
+    <div data-pt="admin-audit" style={{ padding: "14px 18px" }}>
+      <div style={{ background: "#fff", border: "1px solid var(--as-border)", borderRadius: 10, padding: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "var(--as-text)", flex: 1 }}>Audit Log <span style={{ fontSize: 12.5, fontWeight: 400, color: "var(--as-text-3)" }}>(platform actions only, never a company's bills or money)</span></div>
+          <div style={{ position: "relative", width: 260 }}>
+            <Search size={15} color="#94a3b8" style={{ position: "absolute", left: 10, top: 10 }} />
+            <input data-pt="audit-search" value={q} onChange={(e: { target: { value: string } }) => setQ(e.target.value)}
+              onKeyDown={(e: { key: string }) => { if (e.key === "Enter") { setPage(0); setApplied(q.trim()); } }} placeholder="Search company, email or action"
+              style={{ width: "100%", height: 34, border: "1px solid var(--as-border)", borderRadius: 6, padding: "0 10px 0 32px", fontSize: 13 }} />
+          </div>
+          <Btn variant="ghost" size="md" onClick={() => { setPage(0); setApplied(q.trim()); }}>Search</Btn>
+        </div>
+        {err && <div style={{ color: C.red[700], fontSize: 13, marginBottom: 8 }}>{err}</div>}
+        <Tbl headers={["When", "Company", "Done by", "What happened", "Details"]}>
+          {rows === null && !err && <tr><td colSpan={5} style={{ textAlign: "center", padding: 28, color: "var(--as-text-3)" }}>Loading…</td></tr>}
+          {rows !== null && rows.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 28, color: "var(--as-text-3)" }}>Nothing recorded yet.</td></tr>}
+          {(rows || []).map(r => (
+            <TR key={r.id}><TD muted>{when(r.at)}</TD><TD bold>{r.company_name || "—"}</TD><TD>{r.actor_email || "—"}</TD>
+              <TD>{ACTION_LABEL[r.action] || r.action}</TD><TD>{describe(r)}</TD></TR>))}
+        </Tbl>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, justifyContent: "flex-end", fontSize: 13, color: "var(--as-text-2)" }}>
+          <span>{total ? `${page * PAGE + 1}–${Math.min(total, (page + 1) * PAGE)} of ${total}` : ""}</span>
+          <Btn variant="ghost" size="xs" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Btn>
+          <Btn variant="ghost" size="xs" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(p => p + 1)}>Next</Btn>
+        </div>
+      </div>
+    </div>);
+}
+
 // ── Companies page ──────────────────────────────────────────
 function CompaniesPage() {
   const [rows, setRows] = useState<AdminCompany[] | null>(null);
   const [err, setErr] = useState(""); const [q, setQ] = useState(""); const [tab, setTab] = useState("all");
-  const [open, setOpen] = useState<AdminCompany | null>(null); const [toast, setToast] = useState("");
+  const [open, setOpen] = useState<AdminCompany | null>(null); const [mods, setMods] = useState<AdminCompany | null>(null); const [toast, setToast] = useState("");
   const load = useCallback(() => { listCompanies().then(r => { setRows(r); setErr(""); }).catch((e: Error) => setErr(String(e.message || e))); }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -168,17 +283,18 @@ function CompaniesPage() {
               <TD>{c.plan[0].toUpperCase() + c.plan.slice(1)}</TD>
               <TD right>{c.users} / {c.max_users}</TD><TD right>{c.bills}</TD>
               <TD>{c.status === "trial" ? fmtDate(c.trial_ends) : "—"}</TD><TD muted>{fmtDate(c.last_bill_at)}</TD><TD muted>{fmtDate(c.created_at)}</TD>
-              <TD><Btn variant="ghost" size="xs" onClick={() => setOpen(c)}>Manage</Btn></TD>
+              <TD><Btn variant="ghost" size="xs" onClick={(e: { stopPropagation: () => void }) => { e.stopPropagation(); setOpen(c); }}>Manage</Btn>{" "}<Btn variant="ghost" size="xs" onClick={(e: { stopPropagation: () => void }) => { e.stopPropagation(); setMods(c); }}>Modules</Btn></TD>
             </TR>))}
         </Tbl>
       </div>
+      {mods && <ModulesModal co={mods} onClose={() => setMods(null)} onSaved={m => { setMods(null); setToast(m); setTimeout(() => setToast(""), 5000); }} />}
       {open && <ManageModal co={open} onClose={() => setOpen(null)} onSaved={m => { setOpen(null); setToast(m); load(); setTimeout(() => setToast(""), 5000); }} />}
     </div>);
 }
 
 // ── Frame (top bar, sidebar, footer) ────────────────────────
 export function SuperAdminApp() {
-  const [hover, setHover] = useState(false);
+  const [hover, setHover] = useState(false); const [page, setPage] = useState<"companies" | "audit">("companies");
   const now = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", year: "numeric" });
   const out = () => { cloudLogout().finally(() => window.location.reload()); };
   return (
@@ -203,14 +319,18 @@ export function SuperAdminApp() {
             <img src={AS_LOGO_WORD} alt="" style={{ height: 24, width: "auto", opacity: hover ? 1 : 0, transition: "opacity .15s" }} />
           </div>
           <div style={{ background: "#333", borderTop: "1px solid #1c1c1c" }}>
-            <div data-pt="nav-companies" style={{ display: "flex", alignItems: "center", height: 50, padding: "0 14px", gap: 14, background: "#1f7ab8", boxShadow: "inset 0 0 0 1px #5db3e8", color: "#fff", whiteSpace: "nowrap" }}>
-              <Building2 size={24} style={{ flexShrink: 0 }} /><span style={{ fontSize: 13, fontWeight: 600, opacity: hover ? 1 : 0, transition: "opacity .12s" }}>Companies</span></div>
+            {([["companies", "Companies", Building2], ["audit", "Audit Log", ClipboardList]] as const).map(([k, label, Ico]) => (
+              <div key={k} data-pt={"nav-" + k} onClick={() => setPage(k)} title={label}
+                style={{ display: "flex", alignItems: "center", height: 50, padding: "0 14px", gap: 14, cursor: "pointer", whiteSpace: "nowrap", color: "#fff",
+                  background: page === k ? "#1f7ab8" : "transparent", boxShadow: page === k ? "inset 0 0 0 1px #5db3e8" : "none" }}>
+                <Ico size={24} style={{ flexShrink: 0 }} /><span style={{ fontSize: 13, fontWeight: 600, opacity: hover ? 1 : 0, transition: "opacity .12s" }}>{label}</span>
+              </div>))}
           </div>
         </div>
         <div style={{ marginLeft: 52, height: "100%", overflowY: "auto" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 18px 0", fontSize: 13.5, color: "var(--as-text-2)" }}>
-            <ShieldCheck size={16} /> Super Admin <span>›</span> <span style={{ color: "var(--as-text)" }}>Companies</span></div>
-          <CompaniesPage />
+            <ShieldCheck size={16} /> Super Admin <span>›</span> <span style={{ color: "var(--as-text)" }}>{page === "audit" ? "Audit Log" : "Companies"}</span></div>
+          {page === "audit" ? <AuditPage /> : <CompaniesPage />}
         </div>
       </div>
       <div style={{ height: 34, borderTop: "1px solid var(--as-border)", background: "#F1F3F7", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12.5, color: "var(--as-text-3)", flexShrink: 0 }}>

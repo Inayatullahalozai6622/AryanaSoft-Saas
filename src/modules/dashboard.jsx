@@ -10,7 +10,7 @@ import { fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";
 import { expiryRows } from "./inventory-core.jsx";
 import { CRUMB_HOSTS, QuickIcon, setCrumbNode } from "./layout.jsx";
 import { calcCustomerDisplayBalance, calcSupplierDisplayBalance } from "./ledger.jsx";
-import { costHidden } from "./permissions.jsx";
+import { costHidden, navAllowed } from "./permissions.jsx";
 import { billOpts } from "./print-options.jsx";
 import { plCalc } from "./profit-loss.jsx";
 import { CUST_QUICK, KpiOverlay, KpiVal, SUP_QUICK, kpiShortOn, kpiShortText, useBackState, useKpiHold } from "./shell-widgets.jsx";
@@ -432,7 +432,7 @@ export function DashboardPage({mode,navigate,noQuick}){
 
   // quick access: one compact row of buttons
   // v130: Credit List / P&L / Financial are not dashboard tiles (modules + routes stay; P&L & Financial live in the Reports group)
-  const quick=(isCust?CUST_QUICK:SUP_QUICK).filter(q=>q.key!=="sup_po"||billOpts().purchaseOrders).filter(q=>!["credit_list","pl_report","financial"].includes(q.key));
+  const quick=(isCust?CUST_QUICK:SUP_QUICK).filter(q=>q.key!=="sup_po"||billOpts().purchaseOrders).filter(q=>!["credit_list","pl_report","financial"].includes(q.key)).filter(q=>navAllowed(q.key));
 
   // trend
   const main=isCust?saleBills:purBills;
