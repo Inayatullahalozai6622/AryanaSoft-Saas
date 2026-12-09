@@ -2,14 +2,14 @@
 // The software keeps working on a fast local copy (exactly as before). This file watches every save, works out which
 // records changed, and sends them to the server in one all-or-nothing step. It also pulls other users' changes.
 import { supabase } from "./supabase.js";
-import { dbLoad, dbSave, dbSetSaveHook } from "../modules/db.jsx";
+import { dbLoad, dbSave, dbSetSaveHook, dbSetCloudMode, CLOUD_LOCAL_KEYS } from "../modules/db.jsx";
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type Rec = Record<string, unknown>;
 type Op = { coll: string; id: string; op: "put" | "del"; data?: unknown; base: number | null };
 type Batch = { id: string; ops: Op[]; hashes: Record<string, string> };
 type Base = { rev: number; h: string };
-type State = { chg: number; b: Record<string, [number, string]>; outbox: Batch[] };
+type State = { chg: number; outbox: Batch[] };
 type ServerDoc = { id: string; rev: number; data: unknown };
 type CommitResult = { chg: number; results: { coll: string; id: string; rev: number; deleted?: boolean }[]; renumbered: { coll: string; id: string; no: string; was: string }[] };
 type ChangeRow = { coll: string; id: string; rev: number; deleted: boolean; data: unknown };
@@ -17,21 +17,23 @@ type ChangeRow = { coll: string; id: string; rev: number; deleted: boolean; data
 const SEP = "\u0001";
 const BLOB = "__blob__";
 // Must match cloud_local_only() on the server: these stay in this browser only
-const LOCAL_ONLY = ["company", "auth", "staff_users", "security", "ui_by_cols", "quotation_to_convert", "purchase_prefill", "held_bills", "migrations"];
-const POLL_MS = 6000, FLUSH_MS = 450, CHUNK = 500;
+const LOCAL_ONLY: string[] = CLOUD_LOCAL_KEYS;
+const POLL_MS = 6000, FLUSH_MS = 30, CHUNK = 500;
 
 let company = "";
 let ready = false, busy = false, stopped = true;
-let state: State = { chg: 0, b: {}, outbox: [] };
+let state: State = { chg: 0, outbox: [] };
 const base = new Map<string, Base>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
-let retryDelay = 0;
 
-const skey = () => "aryanasoft_sync_" + company;
 const emit = (name: string, detail: unknown) => { try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { /* ignore */ } };
 const notice = (title: string, msg: string) => emit("as-notice", { title, msg });
-const status = (st: "ok" | "saving" | "offline" | "error") => emit("as-sync-status", { state: st, pending: state.outbox.length > 0 });
+// The save gate: while a change is on its way the screen is locked; if it fails the user is told plainly and nothing looks "saved"
+let lastGate = { state: "idle", msg: "" };
+const gate = (st: "idle" | "saving" | "neterr" | "rejected", msg?: string) => { lastGate = { state: st, msg: msg || "" }; emit("as-save-gate", lastGate); };
+export const currentGate = () => lastGate;
+export const closeGate = () => gate("idle");
 
 // ---------- stable hash (same record => same hash, whatever the key order) ----------
 function stable(v: unknown): string {
@@ -66,16 +68,7 @@ function docList(v: unknown): v is Rec[] {
   return true;
 }
 
-// ---------- local state persistence ----------
-function persist() {
-  const b: Record<string, [number, string]> = {}; base.forEach((v, k) => { b[k] = [v.rev, v.h]; });
-  state.b = b;
-  try { localStorage.setItem(skey(), JSON.stringify(state)); } catch { /* storage full: the data copy on the server is still safe */ }
-}
-function readState(): State | null {
-  try { const s = JSON.parse(localStorage.getItem(skey()) || "null") as State | null; return s && s.b ? { chg: s.chg || 0, b: s.b, outbox: s.outbox || [] } : null; } catch { return null; }
-}
-function loadBase(s: State) { base.clear(); Object.keys(s.b).forEach((k) => base.set(k, { rev: s.b[k][0], h: s.b[k][1] })); }
+// Nothing about the business data is kept in this browser: every login loads it fresh from the server.
 
 // ---------- what changed locally since the last sync ----------
 function computeOps(): { ops: Op[]; hashes: Record<string, string> } {
@@ -120,14 +113,14 @@ async function fullLoad(keepLocalIfEmpty = false): Promise<{ empty: boolean }> {
   if (error) throw error;
   const res = data as { chg: number; colls: Record<string, { blob: boolean; docs: ServerDoc[] }> };
   const d = dbLoad() as Rec; const names = Object.keys(res.colls || {});
-  if (keepLocalIfEmpty && names.length === 0) { base.clear(); state = { chg: res.chg || 0, b: {}, outbox: [] }; persist(); return { empty: true }; }
+  if (keepLocalIfEmpty && names.length === 0) { base.clear(); state = { chg: res.chg || 0, outbox: [] }; return { empty: true }; }
   wipeLocalSynced(d); base.clear();
   for (const coll of names) {
     const c = res.colls[coll];
     if (c.blob) { const doc = c.docs.find((x) => x.id === BLOB) || c.docs[0]; d[coll] = doc.data; base.set(coll + SEP + BLOB, { rev: doc.rev, h: hash(doc.data) }); }
     else { d[coll] = c.docs.map((x) => x.data); c.docs.forEach((x) => base.set(coll + SEP + x.id, { rev: x.rev, h: hash(x.data) })); }
   }
-  state = { chg: res.chg || 0, b: {}, outbox: [] }; persist(); dbSave();
+  state = { chg: res.chg || 0, outbox: [] }; dbSave();
   return { empty: names.length === 0 };
 }
 
@@ -164,8 +157,13 @@ function applyCommit(batch: Batch, r: CommitResult) {
 const docListArr = (d: Rec, coll: string): Rec[] => (Array.isArray(d[coll]) ? (d[coll] as unknown[]).filter(isRec) as Rec[] : []);
 
 const msgOf = (e: unknown): string => String((e && (e as { message?: string }).message) || e || "");
-async function recoverFromServer(why: string) {
-  state.outbox = []; await fullLoad(); emit("as-cloud-refresh", {}); notice("Please check your last change", why);
+const isNetwork = (m: string) => !m || /fetch|network|timeout|load failed|abort|offline|connection/i.test(m);
+
+// The server refused (or another user changed the same record): throw the local change away, load the server's version, tell the user
+async function revertToServer(why: string) {
+  state.outbox = [];
+  try { await fullLoad(); emit("as-cloud-refresh", {}); gate("rejected", why); }
+  catch { gate("neterr", "No internet connection. Your last change is NOT saved."); }
 }
 
 export async function flushNow(): Promise<void> {
@@ -180,33 +178,28 @@ export async function flushNow(): Promise<void> {
           part.forEach((o) => { const k = o.coll + SEP + o.id; if (hashes[k]) hs[k] = hashes[k]; });
           state.outbox.push({ id: uuid(), ops: part, hashes: hs });
         }
-        persist();
       }
-      const batch = state.outbox[0]; status("saving");
+      const batch = state.outbox[0]; gate("saving");
       const { data, error } = await supabase.rpc("cloud_commit", { p_company: company, p_batch: batch.id, p_ops: batch.ops });
       if (error) {
         const m = msgOf(error);
-        if (/CONFLICT/.test(m)) { await recoverFromServer("Another user changed the same record at the same time, so your last change was not saved. The latest data has been loaded. Please check it and repeat your change if needed."); status("ok"); return; }
-        if (/NOT_ALLOWED|VALIDATION|COMPANY_SUSPENDED/.test(m)) {
-          const clean = m.replace(/^[A-Z_]+:\s*/, "");
-          await recoverFromServer("The server did not accept the last change: " + clean); status("error"); return;
-        }
-        throw error;   // network trouble: keep the outbox and try again later
+        if (/CONFLICT/.test(m)) { await revertToServer("Another user changed the same record at the same moment, so your last change was NOT saved. The latest data has been loaded. Please check it and repeat your change."); return; }
+        if (/NOT_ALLOWED|VALIDATION|COMPANY_SUSPENDED/.test(m)) { await revertToServer("The server did not accept your last change, so it was NOT saved: " + m.replace(/^[A-Z_]+:\s*/, "")); return; }
+        if (isNetwork(m)) { gate("neterr", "No internet connection. Your last change is NOT saved yet."); return; }
+        gate("neterr", "Server problem: " + m + ". Your last change is NOT saved yet."); return;
       }
-      state.outbox.shift(); applyCommit(batch, data as CommitResult); persist(); dbSave(); retryDelay = 0;
+      state.outbox.shift(); applyCommit(batch, data as CommitResult); dbSave();
       if ((data as CommitResult).renumbered?.length) emit("as-cloud-refresh", {});
     }
-    status("ok");
+    if (lastGate.state === "saving") gate("idle");   // never hide an error message that is still waiting for the user
   } catch (e) {
-    const m = msgOf(e);
-    // A real server answer (for example a missing database update) is not "no connection": show it honestly
-    if (m && !/fetch|network|timeout|load failed|abort/i.test(m)) { emit("as-sync-status", { state: "error", pending: true, detail: m }); }
-    else status("offline");
-    retryDelay = Math.min(60000, (retryDelay || 3000) * 2);
-    if (!stopped) { clearTimeout(flushTimer); flushTimer = setTimeout(() => { void flushNow(); }, retryDelay); }
-    void e;
+    gate("neterr", isNetwork(msgOf(e)) ? "No internet connection. Your last change is NOT saved yet." : "Server problem: " + msgOf(e) + ". Your last change is NOT saved yet.");
   } finally { busy = false; }
 }
+
+// Buttons of the lock screen
+export function retrySave() { gate("saving"); void flushNow(); }
+export function hasUnsaved(): boolean { return ready && (state.outbox.length > 0 || computeOps().ops.length > 0); }
 
 // ---------- receiving other users' changes ----------
 export async function pullNow(): Promise<void> {
@@ -225,36 +218,28 @@ export async function pullNow(): Promise<void> {
       else { setDoc(d, row.coll, row.id, row.data); base.set(k, { rev: row.rev, h: hash(row.data) }); }
       touched = true;
     }
-    state.chg = res.chg; persist();
+    state.chg = res.chg;
     if (touched) { dbSave(); emit("as-cloud-refresh", {}); }
   } catch { /* offline: try again on the next round */ } finally { busy = false; }
 }
 
 // ---------- start / stop ----------
 export async function startSync(companyId: string): Promise<void> {
-  stopSync(); company = companyId; stopped = false;
-  const saved = readState();
-  if (saved) {   // this computer already has this company: send what was not sent yet, then catch up
-    state = saved; loadBase(saved); ready = true;
-    try { await flushNow(); await pullNow(); } catch { /* offline start is fine */ }
-  } else {
-    const r = await fullLoad(true);
-    if (r.empty) {   // brand-new server store: upload whatever this browser already holds (first-time move to the cloud)
-      ready = true; await flushNow();
-    } else ready = true;
-  }
-  dbSetSaveHook(() => { if (!ready || stopped) return; clearTimeout(flushTimer); status("saving"); flushTimer = setTimeout(() => { void flushNow(); }, FLUSH_MS); });
+  stopSync(); company = companyId; stopped = false; dbSetCloudMode(true);
+  const r = await fullLoad(true);   // always the server's version. If the server is still empty, whatever this browser holds is uploaded once (first-time move).
+  ready = true;
+  if (r.empty) await flushNow();
+  dbSetSaveHook(() => { if (!ready || stopped) return; clearTimeout(flushTimer); flushTimer = setTimeout(() => { void flushNow(); }, FLUSH_MS); });
   pollTimer = setInterval(() => { if (typeof document === "undefined" || !document.hidden) void pullNow(); }, POLL_MS);
   window.addEventListener("online", onOnline); document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("beforeunload", onUnload);
-  status("ok");
 }
-const onOnline = () => { void flushNow(); void pullNow(); };
+const onOnline = () => { void pullNow(); };
 const onVisible = () => { if (!document.hidden) void pullNow(); };
-const onUnload = (e: BeforeUnloadEvent) => { if (ready && (state.outbox.length || computeOps().ops.length)) { void flushNow(); e.preventDefault(); e.returnValue = ""; } };
+const onUnload = (e: BeforeUnloadEvent) => { if (hasUnsaved()) { e.preventDefault(); e.returnValue = ""; } };
 
 export function stopSync() {
-  stopped = true; ready = false; clearTimeout(flushTimer); clearInterval(pollTimer); dbSetSaveHook(null as unknown as () => void);
+  stopped = true; ready = false; dbSetCloudMode(false); clearTimeout(flushTimer); clearInterval(pollTimer); dbSetSaveHook(null as unknown as () => void);
   try { window.removeEventListener("online", onOnline); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("beforeunload", onUnload); } catch { /* ignore */ }
 }
 export type { Json };
