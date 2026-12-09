@@ -76,8 +76,14 @@ function dbMarkStale(){
 
 if(typeof window!=="undefined" && !window.__as_storage_guard){
   window.__as_storage_guard=true;
-  window.addEventListener("storage",e=>{ if(e.key===DB_KEY && e.storageArea===window.localStorage) dbMarkStale(); });
+  window.addEventListener("storage",e=>{ if(!_cloudMode && e.key===DB_KEY && e.storageArea===window.localStorage) dbMarkStale(); });
 }
+
+// Cloud mode: business data lives on the server and in memory only. Only these per-browser keys are kept in localStorage
+// (the server never stores them). Must match cloud_local_only() in the database.
+export const CLOUD_LOCAL_KEYS = ["company","auth","staff_users","security","ui_by_cols","quotation_to_convert","purchase_prefill","held_bills","migrations"];
+let _cloudMode = false;
+export function dbSetCloudMode(on){ _cloudMode = !!on; }
 
 // Cloud mode: called after every successful local save so the change can be sent to the server
 let _saveHook = null;
@@ -86,7 +92,7 @@ export function dbSetSaveHook(fn){ _saveHook = fn; }
 export function dbSave() {
   if(_staleTab) return false;           // never overwrite data another window saved
   if(_saveDepth>0){ _savePending=true; return true; }
-  try { localStorage.setItem(DB_KEY, JSON.stringify(_dbCache)); _saveFailed=false; if(_saveHook){ try{ _saveHook(); }catch{ /* sync problems must never break a local save */ } } return true; }
+  try { localStorage.setItem(DB_KEY, JSON.stringify(_cloudMode ? CLOUD_LOCAL_KEYS.reduce((o,k)=>{ if(_dbCache[k]!==undefined) o[k]=_dbCache[k]; return o; },{}) : _dbCache)); _saveFailed=false; if(_saveHook){ try{ _saveHook(); }catch{ /* sync problems must never break a local save */ } } return true; }
   catch(e) {
     // Storage full or blocked: tell the user once, never fail silently
     if(!_saveFailed){ _saveFailed=true;
@@ -98,6 +104,7 @@ export function dbSave() {
 
 // One automatic safety copy per day (skipped when the data is large, so it can never use up the storage itself)
 export function dbSnapshotDaily() {
+  if(_cloudMode) return;   // the server keeps the data; no browser copy
   try{
     const sn=JSON.parse(localStorage.getItem(SNAP_KEY)||"null");
     if(sn&&sn.date===localDateS(new Date())) return;
