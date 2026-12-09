@@ -10,7 +10,7 @@ import { todayS } from "./modules/dates-entries.jsx";
 import { DB } from "./modules/db.jsx";
 import { FontLink } from "./modules/layout.jsx";
 import { CloudAuth, CloudBoot, NewPasswordScreen } from "./modules/cloud-auth.jsx";
-import { SyncBadge } from "./modules/sync-badge.jsx";
+import { SaveGate } from "./modules/save-gate.jsx";
 import { SuperAdminApp } from "./modules/super-admin.tsx";
 import { CLOUD, isAdminSession, onRecovery, restoreSession } from "./lib/cloud.js";
 import { SuccessAnimHost, ToastHost } from "./modules/toast.jsx";
@@ -79,7 +79,7 @@ export default function App() {
       {screen==="newpass" && <NewPasswordScreen onDone={()=>window.location.replace(window.location.origin)}/>}
       {screen==="setup" && <SetupWizard onDone={()=>setScreen("login")}/>}
       {screen==="login" && <LoginScreen onLogin={()=>setScreen("app")}/>}
-      {screen==="app"   && <div className="num-font" style={{display:"contents"}}><ToastHost/><SyncBadge/><SuccessAnimHost/><ApprovalHost/><IdleLock/><AppShell/></div>}
+      {screen==="app"   && <div className="num-font" style={{display:"contents"}}><ToastHost/><SaveGate/><SuccessAnimHost/><ApprovalHost/><IdleLock/><AppShell/></div>}
     </>
     </RootGuard>
   );
