@@ -1,7 +1,7 @@
 // Locks the screen while a change is being saved on the server, and tells the user plainly when it could not be saved.
 // Nothing is shown as "saved" unless the server confirmed it.
 import { useEffect, useState } from "react";
-import { closeGate, currentGate, hasUnsaved, retrySave } from "../lib/sync.ts";
+import { currentGate, hasUnsaved, retrySave } from "../lib/sync.ts";
 
 export function SaveGate() {
   const [g, setG] = useState(currentGate());
@@ -21,7 +21,7 @@ export function SaveGate() {
   const box = { background: "#fff", borderRadius: 12, maxWidth: 440, padding: "20px 22px", fontSize: 14, lineHeight: 1.6, color: "#1e293b", boxShadow: "0 20px 60px rgba(0,0,0,.4)" };
   const btn = (bg, fg) => ({ background: bg, color: fg, border: "1px solid #1e293b", borderRadius: 8, padding: "8px 16px", fontWeight: 600, cursor: "pointer", marginLeft: 8 });
   return (
-    <div data-pt="save-gate" className="no-print" style={{ position: "fixed", inset: 0, zIndex: 20000, background: g.state === "saving" ? "rgba(15,23,42,.18)" : "rgba(15,23,42,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+    <div data-pt="save-gate" className="no-print" style={{ position: "fixed", inset: 0, zIndex: 20000, background: g.state === "saving" ? "rgba(15,23,42,.18)" : "rgba(15,23,42,.93)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       {g.state === "saving" && showText && <div style={{ ...box, maxWidth: 260, textAlign: "center", fontWeight: 600 }}>Saving...</div>}
       {g.state === "neterr" && (
         <div style={box}>
@@ -38,8 +38,9 @@ export function SaveGate() {
         <div style={box}>
           <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 8, color: "#b91c1c" }}>Not saved</div>
           {g.msg}
+          <div style={{ marginTop: 6, color: "#475569" }}>The screen will reload with the latest saved data. The last change you made is not part of it.</div>
           <div style={{ marginTop: 16, textAlign: "right" }}>
-            <button type="button" data-pt="save-ok" onClick={() => closeGate()} style={btn("#1e293b", "#fff")}>OK</button>
+            <button type="button" data-pt="save-ok" onClick={() => window.location.reload()} style={btn("#1e293b", "#fff")}>OK, reload</button>
           </div>
         </div>
       )}

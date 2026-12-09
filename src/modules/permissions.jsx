@@ -169,7 +169,10 @@ function staffShadowBuild(){ _stShadow={}; Object.keys(GUARD_FEAT).forEach(k=>{ 
 const _featOf=(k,r)=>{ const m=GUARD_FEAT[k]; return typeof m==="function"?m(r):m; };
 
 // the committed state at the start of a save is what a refused save goes back to
-export function staffSnap(){ if(_staffSnap===null){ try{ _staffSnap=localStorage.getItem(DB_KEY); }catch(e){ _staffSnap=null; } setTimeout(()=>{ _staffSnap=null; },0); } }
+export function staffSnap(){ if(_staffSnap===null){ try{ _staffSnap=JSON.stringify(dbLoad()); }catch(e){ _staffSnap=null; } setTimeout(()=>{ _staffSnap=null; },0); } }   // an in-memory copy: the browser storage no longer holds the business data
+
+// Data arrived from the server (other users' changes): the staff permission guard must compare against that, not against an older picture
+export function staffShadowReset(){ if(CUR_ID) staffShadowBuild(); }
 
 function staffRollback(){ if(_staffSnap){ try{ __set__dbCache(JSON.parse(_staffSnap)); dbSave(); }catch(e){ /* keep going */ } } if(CUR_ID) staffShadowBuild(); }
 
