@@ -128,7 +128,7 @@ export function NewBillModule({navigate}){
   // Calculations — all derived, no manual netPaid
   const subTotal=cart.reduce((s,r)=>s+r.amount,0);
   const dv      =parseFloat(discVal)||0;
-  const discAmt =discType==="pct"?subTotal*dv/100:Math.min(dv,subTotal);
+  const discAmt =Math.max(0,Math.min(subTotal,discType==="pct"?subTotal*dv/100:dv));   // never more than the sub total, never negative
   const extra   =opts.extraCharges?amtNum(extraAmt):0;
   const netTotal=Math.max(0,subTotal-discAmt)+extra;
   const cash    =parseFloat(cashAmt)||0;

@@ -151,7 +151,7 @@ export function PurchaseBillModule({navigate}){
   // Calculations
   const subTotal = cart.reduce((s,r)=>s+(Number(r.pp)||0)*(Number(r.qty)||0),0);
   const dv       = Number(discVal)||0;
-  const discAmt  = discType==="pct" ? subTotal*dv/100 : dv;
+  const discAmt  = Math.max(0,Math.min(subTotal, discType==="pct" ? subTotal*dv/100 : dv));   // never more than the sub total, never negative
   const netTotal = Math.max(0,subTotal-discAmt);
   const cash     = Number(cashAmt)||0;
   const bank     = splitsTotal(bankSplits);

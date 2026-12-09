@@ -1310,7 +1310,7 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
 
   const subTotal = cart.reduce((s,r)=>s+r.amount,0);
   const dv       = parseFloat(discVal)||0;
-  const discAmt  = discType==="pct"?subTotal*dv/100:Math.min(dv,subTotal);
+  const discAmt  = Math.max(0,Math.min(subTotal,discType==="pct"?subTotal*dv/100:dv));
   const extra    = (opts.extraCharges||(bill.extraCharges||0)>0)?amtNum(extraAmt):0;
   const netTotal = Math.max(0,subTotal-discAmt)+extra;
   const cash     = parseFloat(cashAmt)||0;
@@ -1406,6 +1406,8 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
     if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}
     {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
     if(!selCust){setErrMsg("Please select a customer from the list.");return;}
+    { const zq=cart.find(r=>!(r.qty>0)); if(zq){setErrMsg(`"${zq.name}" has an invalid quantity. Please enter a quantity above zero.`);return;}
+      const zr=cart.find(r=>!r.rate||r.rate<1); if(zr){setErrMsg(`"${zr.name}" has an invalid Sale Price. Please enter a price of at least 1.`);return;} }
 
     const overStock = cart.find(r=>r.qty>r.stock);
     if(overStock){

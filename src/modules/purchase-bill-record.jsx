@@ -343,7 +343,7 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
 
   const subTotal = cart.reduce((s,r)=>s+(parseFloat(r.pp)||0)*(qtyNum(r.qty)),0);
   const dv       = parseFloat(discVal)||0;
-  const discAmt  = discType==="pct"?subTotal*dv/100:Math.min(dv,subTotal);
+  const discAmt  = Math.max(0,Math.min(subTotal,discType==="pct"?subTotal*dv/100:dv));
   const netTotal = Math.max(0,subTotal-discAmt);
   const cash     = parseFloat(cashAmt)||0;
   const bank     = splitsTotal(bankSplits);
@@ -412,6 +412,8 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}
     {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
     if(!selSup){setErrMsg("Please select a supplier from the list.");return;}
+    { const zq=cart.find(r=>!(qtyNum(r.qty)>0)); if(zq){setErrMsg(`"${zq.name}" has an invalid quantity. Please enter a quantity above zero.`);return;}
+      const zp=cart.find(r=>!(parseFloat(r.pp)>=1)); if(zp){setErrMsg(`"${zp.name}" has an invalid Purchase Price. Please enter a price of at least 1.`);return;} }
     if(opts.supInvoice && supInvNo.trim() && opts.dupInvoice==="block"){
       const d=(DB.get("bills")||[]).find(b=>b.id!==bill.id&&b.type==="purchase"&&!b.cancelled&&b.supplierId===selSup.id&&normInvNo(b.supplierInvoiceNo)===normInvNo(supInvNo));
       if(d){ setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${d.no}). A duplicate is not allowed.`); return; }
