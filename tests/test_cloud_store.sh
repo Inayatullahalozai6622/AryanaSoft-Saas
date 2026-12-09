@@ -23,14 +23,16 @@ R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\
 [[ "$R" == *CONFLICT* ]] && pass "stale save refused (CONFLICT)" || fail "conflict: $R"
 N=$($Q -c "select count(*) from cloud_docs where company_id='$CO' and id='c2'"); [[ "$N" == "0" ]] && pass "conflict batch saved nothing (all or nothing)" || fail "partial save $N"
 # 4 numbering: two bills with same number -> second renumbered
-mk(){ echo "[{\"coll\":\"bills\",\"id\":\"$1\",\"op\":\"put\",\"data\":{\"id\":\"$1\",\"type\":\"sale\",\"no\":\"INV-0001\"},\"base\":null}]"; }
+TODAY=$($Q -c "select company_today('$CO')")
+BD="\"date\":\"$TODAY\",\"items\":[{\"itemId\":\"i\",\"name\":\"X\",\"qty\":1,\"rate\":10,\"amount\":10}],\"subTotal\":10,\"discAmt\":0,\"netTotal\":10"
+mk(){ echo "[{\"coll\":\"bills\",\"id\":\"$1\",\"op\":\"put\",\"data\":{\"id\":\"$1\",\"type\":\"sale\",\"no\":\"INV-0001\",$BD},\"base\":null}]"; }
 $Q -c "$(u) select cloud_commit('$CO','$(b)','$(mk b1)'::jsonb)" >/dev/null 2>&1
 R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','$(mk b2)'::jsonb)->'renumbered'->0->>'no'" 2>&1 | err)
 [[ "$R" == "INV-0002" ]] && pass "duplicate number moved to next free (INV-0002)" || fail "renum: $R"
 R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','$(mk b3)'::jsonb)->'renumbered'->0->>'no'" 2>&1 | err)
 [[ "$R" == "INV-0003" ]] && pass "third duplicate gets INV-0003" || fail "renum3: $R"
 # purchase has its own line
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"bills\",\"id\":\"p1\",\"op\":\"put\",\"data\":{\"id\":\"p1\",\"type\":\"purchase\",\"no\":\"INV-0001\"},\"base\":null}]'::jsonb)->'renumbered'" 2>&1 | err)
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"bills\",\"id\":\"p1\",\"op\":\"put\",\"data\":{\"id\":\"p1\",\"type\":\"purchase\",\"no\":\"INV-0001\",$BD},\"base\":null}]'::jsonb)->'renumbered'" 2>&1 | err)
 [[ "$R" == "[]" ]] && pass "purchase numbers are separate from sale numbers" || fail "purchase line: $R"
 # 5 retry same batch not applied twice
 BID=$(b)
