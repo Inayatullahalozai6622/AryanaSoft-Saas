@@ -188,7 +188,7 @@ export async function flushNow(): Promise<void> {
       if (error) {
         const m = msgOf(error);
         if (/CONFLICT/.test(m)) { await revertToServer("Another user changed the same record at the same moment, so your last change was NOT saved. The latest data has been loaded. Please check it and repeat your change."); return; }
-        if (/NOT_ALLOWED|VALIDATION|COMPANY_SUSPENDED/.test(m)) { await revertToServer("The server did not accept your last change, so it was NOT saved: " + m.replace(/^[A-Z_]+:\s*/, "")); return; }
+        if (/NOT_ALLOWED|VALIDATION|LOCKED|COMPANY_SUSPENDED/.test(m)) { await revertToServer("The server did not accept your last change, so it was NOT saved: " + m.replace(/^[A-Z_]+:\s*/, "")); return; }
         if (isNetwork(m)) { gate("neterr", "No internet connection. Your last change is NOT saved yet."); return; }
         gate("neterr", "Server problem: " + m + ". Your last change is NOT saved yet."); return;
       }
