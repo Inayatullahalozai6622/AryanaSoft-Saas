@@ -2,6 +2,7 @@
 // The software keeps working on a fast local copy (exactly as before). This file watches every save, works out which
 // records changed, and sends them to the server in one all-or-nothing step. It also pulls other users' changes.
 import { supabase } from "./supabase.js";
+import { staffShadowReset } from "../modules/permissions.jsx";
 import { dbLoad, dbSave, dbSetSaveHook, dbSetCloudMode, CLOUD_LOCAL_KEYS } from "../modules/db.jsx";
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -120,7 +121,7 @@ async function fullLoad(keepLocalIfEmpty = false): Promise<{ empty: boolean }> {
     if (c.blob) { const doc = c.docs.find((x) => x.id === BLOB) || c.docs[0]; d[coll] = doc.data; base.set(coll + SEP + BLOB, { rev: doc.rev, h: hash(doc.data) }); }
     else { d[coll] = c.docs.map((x) => x.data); c.docs.forEach((x) => base.set(coll + SEP + x.id, { rev: x.rev, h: hash(x.data) })); }
   }
-  state = { chg: res.chg || 0, outbox: [] }; dbSave();
+  state = { chg: res.chg || 0, outbox: [] }; dbSave(); staffShadowReset();
   return { empty: names.length === 0 };
 }
 
@@ -157,6 +158,9 @@ function applyCommit(batch: Batch, r: CommitResult) {
 const docListArr = (d: Rec, coll: string): Rec[] => (Array.isArray(d[coll]) ? (d[coll] as unknown[]).filter(isRec) as Rec[] : []);
 
 const msgOf = (e: unknown): string => String((e && (e as { message?: string }).message) || e || "");
+// A request that never answers (wifi with no internet) must not freeze the screen: after 20 seconds it counts as "no connection".
+// Trying again later is safe: the same batch number is never applied twice by the server.
+const withTimeout = <T,>(p: PromiseLike<T>, ms: number): Promise<T> => new Promise<T>((res, rej) => { const t = setTimeout(() => rej(new Error("Network timeout")), ms); Promise.resolve(p).then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); }); });
 const isNetwork = (m: string) => !m || /fetch|network|timeout|load failed|abort|offline|connection/i.test(m);
 
 // The server refused (or another user changed the same record): throw the local change away, load the server's version, tell the user
@@ -180,7 +184,7 @@ export async function flushNow(): Promise<void> {
         }
       }
       const batch = state.outbox[0]; gate("saving");
-      const { data, error } = await supabase.rpc("cloud_commit", { p_company: company, p_batch: batch.id, p_ops: batch.ops });
+      const { data, error } = await withTimeout<{ data: unknown; error: unknown }>(supabase.rpc("cloud_commit", { p_company: company, p_batch: batch.id, p_ops: batch.ops }), 20000);
       if (error) {
         const m = msgOf(error);
         if (/CONFLICT/.test(m)) { await revertToServer("Another user changed the same record at the same moment, so your last change was NOT saved. The latest data has been loaded. Please check it and repeat your change."); return; }
@@ -188,7 +192,7 @@ export async function flushNow(): Promise<void> {
         if (isNetwork(m)) { gate("neterr", "No internet connection. Your last change is NOT saved yet."); return; }
         gate("neterr", "Server problem: " + m + ". Your last change is NOT saved yet."); return;
       }
-      state.outbox.shift(); applyCommit(batch, data as CommitResult); dbSave();
+      state.outbox.shift(); applyCommit(batch, data as CommitResult); dbSave(); staffShadowReset();
       if ((data as CommitResult).renumbered?.length) emit("as-cloud-refresh", {});
     }
     if (lastGate.state === "saving") gate("idle");   // never hide an error message that is still waiting for the user
@@ -219,7 +223,7 @@ export async function pullNow(): Promise<void> {
       touched = true;
     }
     state.chg = res.chg;
-    if (touched) { dbSave(); emit("as-cloud-refresh", {}); }
+    if (touched) { dbSave(); staffShadowReset(); emit("as-cloud-refresh", {}); }
   } catch { /* offline: try again on the next round */ } finally { busy = false; }
 }
 
