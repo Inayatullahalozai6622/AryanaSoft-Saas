@@ -1,5 +1,6 @@
 // AryanaSoft: module "sale-return" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { qtyNum, r2 } from "./bill-common.jsx";
@@ -336,6 +337,7 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
   const [bill, setBill]     = useState(null);
   const [errMsg,setErrMsg,errTick]=useMsg();
   const busyRef=useRef(false);
+  const saving=useSaving();
   const retPo=retOpts();
   const [printA4,setPrintA4]=useState(()=>retPo.printA4);
 
@@ -437,9 +439,9 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
 
   const subTotal    = billItems.reduce((s,it)=>s+(returnQtys[lineKey(it)]||0)*(it.rate||0),0);
 
-  const discRsNum   = Number(discRs)||0;
-  const discPctNum  = Number(discPct)||0;
-  const totalDisc   = discRsNum + subTotal*discPctNum/100;
+  const discRsNum   = Math.max(0,Number(discRs)||0);
+  const discPctNum  = Math.min(100,Math.max(0,Number(discPct)||0));
+  const totalDisc   = Math.min(subTotal, discRsNum + subTotal*discPctNum/100);   // a deduction can never exceed the goods returned
   const netRef      = Math.max(0,subTotal-totalDisc);
   const cashNum     = Number(cashRefund)||0;
   const bankNum     = Number(bankRefund)||0;
@@ -561,13 +563,17 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
     DB.set("bank_transactions",keptB);
     DB.set("banks",banksNow);
 
-    playConfirmSound();
-    if(printA4) printReturn(retRecord,"sale");
-    setInvoiceSearch("");
-    setBill(null);
-    setReturnQtys({}); setDmgQtys({}); setRawQ({}); discTouched.current=false; setReason(""); setNote("");
-    setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
-    if(prefillRet&&onSaved) onSaved();
+    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },30000);
+    afterSave(()=>{
+      busyRef.current=false;
+      playConfirmSound();
+      if(printA4) printReturn(retRecord,"sale");
+      setInvoiceSearch("");
+      setBill(null);
+      setReturnQtys({}); setDmgQtys({}); setRawQ({}); discTouched.current=false; setReason(""); setNote("");
+      setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
+      if(prefillRet&&onSaved) onSaved();
+    });
   };
 
   const ro =(x={})=>({height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 9px",
@@ -809,7 +815,7 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
           <button data-pt="submit" onClick={handleFinalize}
             style={{width:"100%",height:46,borderRadius:8,border:"none",cursor:"pointer",
               background:"#4F46E5",color:"#fff",fontSize:14,fontWeight:700}}>
-            {prefillRet?"Update Return":"Finalize Return"}
+            {saving?"Saving...":(prefillRet?"Update Return":"Finalize Return")}
           </button>
           <Msg text={errMsg} k={errTick} type="error" onClear={()=>setErrMsg("")}/>
           </div>

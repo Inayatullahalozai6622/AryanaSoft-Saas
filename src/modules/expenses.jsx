@@ -1,3 +1,4 @@
+import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 // AryanaSoft: module "expenses" (auto-split from the original single file; code unchanged)
 
 import { useEffect, useRef, useState } from "react";
@@ -129,7 +130,8 @@ function cancelAssetSaleCore(id,reason){
 
 export function CancelEntryModal({title,desc,confirmLabel,onClose,onSubmit,onDone}){
   const [reason,setReason]=useState(""); const [err,setErr]=useState("");
-  const go=()=>{ const e=onSubmit(reason); if(e){ setErr(e); return; } playConfirmSound(); onDone(); };
+  const saving=useSaving();
+  const go=()=>{ const e=onSubmit(reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
   return (
     <Modal title={title} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>{desc}</div>
@@ -139,7 +141,7 @@ export function CancelEntryModal({title,desc,confirmLabel,onClose,onSubmit,onDon
       {err&&<div data-pt="cancel-err" style={{fontSize:13,color:C.red[600],marginTop:6}}>{err}</div>}
       <div style={{display:"flex",justifyContent:"flex-end",gap:8,marginTop:12}}>
         <Btn variant="ghost" onClick={onClose}>Keep Entry</Btn>
-        <Btn variant="danger" onClick={go}><span data-pt="cancel-go">{confirmLabel}</span></Btn>
+        <Btn variant="danger" onClick={go}><span data-pt="cancel-go">{saving?"Saving...":confirmLabel}</span></Btn>
       </div>
     </Modal>);
 }

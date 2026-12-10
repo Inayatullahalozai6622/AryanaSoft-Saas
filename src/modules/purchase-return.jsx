@@ -1,5 +1,6 @@
 // AryanaSoft: module "purchase-return" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { qtyNum, r2 } from "./bill-common.jsx";
@@ -60,6 +61,7 @@ function PurchaseReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
   const [bill, setBill]     = useState(null);
   const [errMsg,setErrMsg,errTick]=useMsg();
   const busyRef=useRef(false);
+  const saving=useSaving();
   const retPo=retOpts();
   const [printA4,setPrintA4]=useState(()=>retPo.printA4);
 
@@ -75,7 +77,7 @@ function PurchaseReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
   const [selBankId,   setSelBankId]   = useState(allBanks[0]?.id||"");
 
   // Net rate = what this lot really cost (bill discount already spread in), so the refund matches the stock leaving
-  const netRateOf = it => fifoState(it.itemId).byId["P|"+(bill?.id)]?.cost ?? (it.rate||it.cp||0);
+  const netRateOf = it => { const l=fifoState(it.itemId).byId["P|"+(bill?.id)]; return (l?.origCost ?? l?.cost) ?? (it.rate||it.cp||0); };  // supplier refund = what the bill really cost, even after avg costing re-priced the lot
 
   const getAlreadyReturned = (billId, itemId) => {
     const rets = DB.get("purchase_returns")||[];
@@ -149,9 +151,9 @@ function PurchaseReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
   billItems.forEach(it=>{ alreadyMap[it.itemId]=getAlreadyReturned(bill.id,it.itemId); });
 
   const subTotal    = billItems.reduce((s,it)=>s+(returnQtys[it.itemId]||0)*netRateOf(it),0);
-  const discRsNum   = Number(discRs)||0;
-  const discPctNum  = Number(discPct)||0;
-  const totalDisc   = discRsNum + subTotal*discPctNum/100;
+  const discRsNum   = Math.max(0,Number(discRs)||0);
+  const discPctNum  = Math.min(100,Math.max(0,Number(discPct)||0));
+  const totalDisc   = Math.min(subTotal, discRsNum + subTotal*discPctNum/100);   // a deduction can never exceed the goods returned
   const netRef      = Math.max(0,subTotal-totalDisc);
   const cashNum     = Number(cashRefund)||0;
   const bankNum     = Number(bankRefund)||0;
@@ -292,13 +294,17 @@ function PurchaseReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
       DB.set("banks",banksDB);
     }
 
-    if(printA4) printReturn(retRecord,"purchase");
-    setInvoiceSearch("");
-    playConfirmSound();
-    setBill(null);
-    setReturnQtys({}); setDmgQtys({}); setReason(""); setNote("");
-    setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
-    if(prefillRet&&onSaved) onSaved();
+    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },30000);
+    afterSave(()=>{
+      busyRef.current=false;
+      if(printA4) printReturn(retRecord,"purchase");
+      setInvoiceSearch("");
+      playConfirmSound();
+      setBill(null);
+      setReturnQtys({}); setDmgQtys({}); setReason(""); setNote("");
+      setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
+      if(prefillRet&&onSaved) onSaved();
+    });
   };
 
   const ro =(x={})=>({height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 9px",
@@ -540,7 +546,7 @@ function PurchaseReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
           <button data-pt="submit" onClick={handleFinalize}
             style={{width:"100%",height:46,borderRadius:8,border:"none",cursor:"pointer",
               background:"#4F46E5",color:"#fff",fontSize:14,fontWeight:700}}>
-            {prefillRet?"Update Return":"Finalize Return"}
+            {saving?"Saving...":(prefillRet?"Update Return":"Finalize Return")}
           </button>
           <Msg text={errMsg} k={errTick} type="error" onClear={()=>setErrMsg("")}/>
           </div>
