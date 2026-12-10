@@ -1,5 +1,7 @@
 // AryanaSoft: module "purchase-bill-record" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts";
+import { useSaving } from "./save-gate.jsx";
 import { useMemo, useRef, useState } from "react";
 import { CancelBillModal, PayFields, cleanSplits, normInvNo, qtyNum, r2, splitCheck, splitsFromBill, splitsTotal, withEditLog } from "./bill-common.jsx";
 import { cancelDayMsg } from "./customer-payment.jsx";
@@ -299,6 +301,8 @@ export function PurchaseBillRecord({ navigate }) {
 
 // ── Purchase Bill Edit Modal ──────────────────────────────────
 function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
+  const saving=useSaving();
+  const [dupAckKey,setDupAckKey]=useState("");
   const allItems = (DB.get("inventory")||[]).filter(i=>i.status!=="inactive");
   const allSups  = (DB.get("suppliers")||[]).filter(s=>s.status!=="inactive" && s.profileType!=="customer");
   const allBanks = DB.get("banks")||[];
@@ -414,9 +418,12 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     if(!selSup){setErrMsg("Please select a supplier from the list.");return;}
     { const zq=cart.find(r=>!(qtyNum(r.qty)>0)); if(zq){setErrMsg(`"${zq.name}" has an invalid quantity. Please enter a quantity above zero.`);return;}
       const zp=cart.find(r=>!(parseFloat(r.pp)>=1)); if(zp){setErrMsg(`"${zp.name}" has an invalid Purchase Price. Please enter a price of at least 1.`);return;} }
-    if(opts.supInvoice && supInvNo.trim() && opts.dupInvoice==="block"){
+    if(opts.supInvoice && supInvNo.trim() && (opts.dupInvoice==="block"||opts.dupInvoice==="warn")){
       const d=(DB.get("bills")||[]).find(b=>b.id!==bill.id&&b.type==="purchase"&&!b.cancelled&&b.supplierId===selSup.id&&normInvNo(b.supplierInvoiceNo)===normInvNo(supInvNo));
-      if(d){ setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${d.no}). A duplicate is not allowed.`); return; }
+      if(d && opts.dupInvoice==="block"){ setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${d.no}). A duplicate is not allowed.`); return; }
+      if(d && opts.dupInvoice==="warn" && dupAckKey!==selSup.id+"|"+normInvNo(supInvNo)){
+        setDupAckKey(selSup.id+"|"+normInvNo(supInvNo));
+        setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${d.no}). Press UPDATE again to save it anyway.`); return; }
     }
     { const miss=cart.find(r=>!r.expiry&&allItems.find(x=>x.id===r.itemId)?.trackExpiry); if(miss){setErrMsg(`Enter the expiry date for "${miss.name}".`);return;} }
 
@@ -525,8 +532,7 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     // exist for this item.
     { const ids=[...new Set([...cart.map(r=>r.itemId),...oldItemIds])]; ids.forEach(id=>recomputeItemCost(id));
       const cm=costTxEnd(__tx,ids); if(cm){ setErrMsg(cm); return; } }
-    playConfirmSound();
-    onSaved();
+    afterSave(()=>{ playConfirmSound(); onSaved(); });
   };
 
   const inp=(x={})=>({height:28,border:`1px solid ${C.slate[200]}`,borderRadius:6,
@@ -703,13 +709,13 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
             <button onClick={save}
               style={{width:"100%",height:36,borderRadius:6,border:"none",cursor:"pointer",
                 background:"#0f766e",color:"#fff",fontSize:14,fontWeight:700,marginTop:10}}>
-              ✓ UPDATE PURCHASE BILL
+              {saving?"Saving...":"✓ UPDATE PURCHASE BILL"}
             </button>
 );
   const pBtnModern=(
             <button onClick={save}
               style={{width:"100%",height:42,borderRadius:8,border:"none",cursor:"pointer",background:"linear-gradient(135deg,#0f766e,#14a89b)",color:"#fff",fontSize:14,fontWeight:700,letterSpacing:"0.5px",boxShadow:"0 6px 16px rgba(15,118,110,0.28)"}}>
-              ✓ UPDATE PURCHASE BILL
+              {saving?"Saving...":"✓ UPDATE PURCHASE BILL"}
             </button>
   );
   const pSum=(<>

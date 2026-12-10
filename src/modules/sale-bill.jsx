@@ -1,5 +1,7 @@
 // AryanaSoft: module "sale-bill" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts";
+import { useSaving } from "./save-gate.jsx";
 import { Printer } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HeldBillsModal, PayFields, PrintToggle, amtNum, cleanSplits, r2, splitCheck, splitsFromSnap, splitsTotal } from "./bill-common.jsx";
@@ -57,6 +59,7 @@ export const hbStyle=dis=>({height:26,padding:"0 11px",borderRadius:6,border:"1p
   color:"#fff",fontSize:13,fontWeight:600,letterSpacing:0,cursor:dis?"not-allowed":"pointer",opacity:dis?0.5:1,whiteSpace:"nowrap"});
 
 export function NewBillModule({navigate}){
+  const saving=useSaving();
   const cur       = DB.getObj("company").currency ?? "Rs.";
   const allBanks  = DB.get("banks");
   const areas     = DB.get("areas");
@@ -360,7 +363,10 @@ export function NewBillModule({navigate}){
     let done=false;
     try{ done=dbTxn(()=>submitBillCore())===true; }
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
-    finally { setTimeout(()=>{ subRef.current=false; },done?400:0); }
+    finally {
+      if(done){ afterSave(()=>{ subRef.current=false; }); setTimeout(()=>{ subRef.current=false; },30000); }   // released once the server has confirmed
+      else setTimeout(()=>{ subRef.current=false; },0);
+    }
   };
   const submitBillCore=()=>{
     if(cart.length===0){setErrMsg("Add at least one item.");return;}
@@ -443,11 +449,14 @@ export function NewBillModule({navigate}){
         transaction:"Cash Return to Customer",detail:`${customerName} — #${billNo}`,note:"Change returned"});
     }
     // NOTE: No manual customer.balance update — calcSOABalance() reads from bills directly
-    if(printSize && printSize!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"sale"), printSize); }
-    playConfirmSound();
-    autoDraftClear("sale");
-    if(opts.afterSave==="new"||opts.saleStyle==="pos"){ resetForm(); setOkMsg(`Bill ${billNo} saved · ${cur} ${fmtAmt(netTotal)}`); }
-    else { setErrMsg("");setSuccessMsg(true); }
+    // Sound, printing, animation and clearing the form happen only AFTER the server has accepted the bill
+    afterSave(()=>{
+      if(printSize && printSize!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"sale"), printSize); }
+      playConfirmSound();
+      autoDraftClear("sale");
+      if(opts.afterSave==="new"||opts.saleStyle==="pos"){ resetForm(); setOkMsg(`Bill ${billNo} saved · ${cur} ${fmtAmt(netTotal)}`); }
+      else { setErrMsg("");setSuccessMsg(true); }
+    });
     return true;
   };
 
@@ -693,7 +702,7 @@ export function NewBillModule({navigate}){
           </div>
           <button type="button" data-pt="pos-save" onClick={submitBill} disabled={cart.length===0}
             style={{height:56,borderRadius:12,border:"none",background:cart.length===0?C.slate[300]:"#16a34a",color:"#fff",fontSize:17,fontWeight:800,letterSpacing:"0.5px",cursor:cart.length===0?"not-allowed":"pointer"}}>
-            {printSize!=="none"?"SAVE & PRINT":"SAVE BILL"} <span style={{fontWeight:600,fontSize:13,opacity:.85}}>(F8)</span>
+            {saving?"Saving...":printSize!=="none"?"SAVE & PRINT":"SAVE BILL"} <span style={{fontWeight:600,fontSize:13,opacity:.85}}>(F8)</span>
           </button>
           <div style={{display:"flex",gap:6}}>
             <button type="button" data-pt="pos-hold" disabled={cart.length===0} onClick={holdNow} style={{...chip(false),flex:1,opacity:cart.length?1:0.5}}>Hold (F9)</button>
@@ -1056,7 +1065,7 @@ export function NewBillModule({navigate}){
               color:"#fff",border:"none",borderRadius:8,fontSize:14,fontWeight:700,
               cursor:cart.length===0?"not-allowed":"pointer",letterSpacing:"0.5px",
               boxShadow:"none"}}>
-            SUBMIT BILL
+            {saving?"Saving...":"SUBMIT BILL"}
           </button>
   );
   const inputRO={width:"100%",height:30,border:"1px solid var(--as-border)",borderRadius:6,padding:"0 8px",fontSize:13,textAlign:"right",background:C.slate[50],color:"var(--as-text)"};

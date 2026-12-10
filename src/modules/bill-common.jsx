@@ -1,5 +1,7 @@
 // AryanaSoft: module "bill-common" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts";
+import { useSaving } from "./save-gate.jsx";
 import { Printer } from "lucide-react";
 import { useState } from "react";
 import { cancelDayMsg } from "./customer-payment.jsx";
@@ -32,7 +34,7 @@ export function cancelBillCore0(billId,reason){
       if(used>1e-9) return `"${it.name}" — ${used} pcs from this purchase are already sold or returned, so this bill cannot be cancelled.`;
     }
   }
-  const keys=["bills","stock_movements","cashbook","bank_transactions","banks","inventory","cancelled_bills"];
+  const keys=["bills","stock_movements","cashbook","bank_transactions","banks","inventory","cancelled_bills","quotations"];
   const snap=Object.fromEntries(keys.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
   try{
     const refs=isSale?[`sale-${bill.id}`,`edit-${bill.id}`,`ret-${bill.id}`,`ret-edit-${bill.id}`]:[`purchase-${bill.id}`,`edit-${bill.id}`];
@@ -45,6 +47,10 @@ export function cancelBillCore0(billId,reason){
     DB.set("banks",banks);
     DB.set("bills",all.filter(b=>b.id!==bill.id));
     DB.set("cancelled_bills",[...(DB.get("cancelled_bills")||[]),{...bill,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]);
+    if(isSale){   // a quotation that was converted into this bill becomes open again, so it can be converted again
+      const qs=DB.get("quotations")||[]; const qi=qs.findIndex(q=>q.convertedBillId===bill.id);
+      if(qi!==-1){ qs[qi].status="open"; delete qs[qi].convertedBillId; DB.set("quotations",qs); }
+    }
     ids.forEach(id=>recomputeItemCost(id));
     { const cm=fifoConflictMsg(ids);
       if(cm){ keys.forEach(k=>DB.set(k,JSON.parse(snap[k]))); ids.forEach(id=>{ delete FIFO_CONFLICTS[id]; recomputeItemCost(id); }); return "This bill cannot be cancelled. "+cm; } }
@@ -86,9 +92,10 @@ export function withEditLog(old,nu,cur){
 
 // Popup asking for the reason before a bill is cancelled
 export function CancelBillModal({bill,cur,onClose,onDone}){
+  const saving=useSaving();
   const [reason,setReason]=useState(""); const [err,setErr]=useState("");
   const isSale=bill.type==="sale";
-  const go=()=>{ const e=cancelBillCore(bill.id,reason); if(e){ setErr(e); return; } playConfirmSound(); onDone(); };
+  const go=()=>{ const e=cancelBillCore(bill.id,reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
   return (
     <Modal title={`Cancel ${isSale?"Sale":"Purchase"} Bill ${bill.no}`} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>
@@ -101,7 +108,7 @@ export function CancelBillModal({bill,cur,onClose,onDone}){
       {err&&<div style={{fontSize:13,color:C.red[600],marginTop:6}}>{err}</div>}
       <div style={{display:"flex",justifyContent:"flex-end",gap:8,marginTop:12}}>
         <Btn variant="ghost" onClick={onClose}>Keep Bill</Btn>
-        <Btn variant="danger" onClick={go}>Cancel Bill</Btn>
+        <Btn variant="danger" onClick={go}>{saving?"Saving...":"Cancel Bill"}</Btn>
       </div>
     </Modal>
   );

@@ -1,5 +1,7 @@
 // AryanaSoft: module "customer-soa" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts";
+import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BillAuditBlock, CancelBillModal, PayFields, amtNum, cleanSplits, r2, splitCheck, splitsFromBill, splitsTotal, withEditLog } from "./bill-common.jsx";
@@ -1260,6 +1262,7 @@ const overlayBtn = {
 
 // ── Bill Edit Modal — Full Form ───────────────────────────────
 function BillEditModal({ bill, cur, onClose, onSaved }) {
+  const saving=useSaving();
   const opts = billOpts();
   const allItems    = DB.get("inventory").filter(i=>i.status!=="inactive");
   const allCusts    = DB.get("customers").filter(c=>c.status!=="inactive" && c.profileType!=="supplier");
@@ -1406,6 +1409,14 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
     if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}
     {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
     if(!selCust){setErrMsg("Please select a customer from the list.");return;}
+    if(opts.creditLimitMode==="block"){   // same rule as a new bill: an edit may not push the customer further over his credit limit
+      const rec=(DB.get("customers")||[]).find(c=>c.id===selCust.id); const lim=Number(rec&&rec.creditLimit)||0;
+      if(rec && lim>0){
+        const before=calcCustomerDisplayBalance(rec.id); const same=rec.id===bill.customerId;
+        const after=same?before-(bill.remaining||0)+(remaining||0):before+(remaining||0);
+        if(after>lim && after>before+0.005){ setErrMsg(`Credit limit exceeded. Limit ${cur} ${fmtAmt(lim)}, balance after this change ${cur} ${fmtAmt(after)}. Receive more payment or reduce the credit.`); return; }
+      }
+    }
     { const zq=cart.find(r=>!(r.qty>0)); if(zq){setErrMsg(`"${zq.name}" has an invalid quantity. Please enter a quantity above zero.`);return;}
       const zr=cart.find(r=>!r.rate||r.rate<1); if(zr){setErrMsg(`"${zr.name}" has an invalid Sale Price. Please enter a price of at least 1.`);return;} }
 
@@ -1544,8 +1555,7 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
     // consistent with the same canonical replay used everywhere else).
     { const ids=[...new Set([...cart.map(r=>r.itemId),...(liveBill.items||[]).map(i=>i.itemId)])]; ids.forEach(id=>recomputeItemCost(id));
       const cm=costTxEnd(__tx,ids); if(cm){ setErrMsg(cm); return; } }
-    playConfirmSound();
-    onSaved();
+    afterSave(()=>{ playConfirmSound(); onSaved(); });
   };
 
   const inp=(x={})=>({height:30,border:`1px solid ${C.slate[200]}`,borderRadius:6,
@@ -1845,7 +1855,7 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
               color:"#fff",border:"none",borderRadius:8,fontSize:14,fontWeight:700,
               cursor:"pointer",letterSpacing:"0.5px",
               boxShadow:"0 4px 12px rgba(79,70,229,0.35)"}}>
-            ✓ UPDATE BILL
+            {saving?"Saving...":"✓ UPDATE BILL"}
           </button>
 </>);
   const eSearchM=(

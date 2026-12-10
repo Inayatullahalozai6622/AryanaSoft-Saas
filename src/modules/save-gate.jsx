@@ -3,6 +3,17 @@
 import { useEffect, useState } from "react";
 import { currentGate, hasUnsaved, retrySave } from "../lib/sync.ts";
 
+// True while a change is on its way to the server: buttons show "Saving..."
+export function useSaving() {
+  const [s, setS] = useState(currentGate().state === "saving");
+  useEffect(() => {
+    const on = (e) => setS(e.detail.state === "saving");
+    window.addEventListener("as-save-gate", on);
+    return () => window.removeEventListener("as-save-gate", on);
+  }, []);
+  return s;
+}
+
 export function SaveGate() {
   const [g, setG] = useState(currentGate());
   const [showText, setShowText] = useState(false);

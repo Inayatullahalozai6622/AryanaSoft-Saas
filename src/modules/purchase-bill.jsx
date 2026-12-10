@@ -1,5 +1,7 @@
 // AryanaSoft: module "purchase-bill" (auto-split from the original single file; code unchanged)
 
+import { afterSave } from "../lib/sync.ts";
+import { useSaving } from "./save-gate.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HeldBillsModal, PayFields, PrintToggle, cleanSplits, normInvNo, qtyNum, r2, splitCheck, splitsFromSnap, splitsTotal } from "./bill-common.jsx";
 import { normPartyName } from "./customers.jsx";
@@ -68,6 +70,7 @@ export function SaleMgGroup({sm,base,onKeyDown,kseed,lbl}){
 
 
 export function PurchaseBillModule({navigate}){
+  const saving=useSaving();
   const cur      = DB.getObj("company").currency ?? "Rs.";
   const allBanks = DB.get("banks")||[];
   const getInv   = ()=>(DB.get("inventory")||[]).filter(i=>i.status!=="inactive");
@@ -469,11 +472,14 @@ export function PurchaseBillModule({navigate}){
     cleanSplits(bankSplits).forEach(r=>bankEntry({bankId:r.bankId,type:"out",amount:r.amount,ref,date:today,
       transaction:"Payment to Supplier",
       detail:`${supplierName} — #${billNo} (${(allBanks.find(b=>b.id===r.bankId)||{}).name||"Bank"})`,note:comments}));
-    if(printOpt && printOpt!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"purchase"), printOpt); }
-    playConfirmSound();
-    autoDraftClear("purchase");
-    if(opts.afterSave==="new"){ resetForm(); setOkMsg(`Bill ${billNo} saved · ${cur} ${fmtAmt(netTotal)}`); }
-    else setSuccessMsg(true);
+    // Sound, printing, animation and clearing the form happen only AFTER the server has accepted the bill
+    afterSave(()=>{
+      if(printOpt && printOpt!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"purchase"), printOpt); }
+      playConfirmSound();
+      autoDraftClear("purchase");
+      if(opts.afterSave==="new"){ resetForm(); setOkMsg(`Bill ${billNo} saved · ${cur} ${fmtAmt(netTotal)}`); }
+      else setSuccessMsg(true);
+    });
     return true;
   };
 
@@ -817,7 +823,7 @@ export function PurchaseBillModule({navigate}){
               style={{width:"100%",height:modern?42:40,borderRadius:8,border:"none",cursor:"pointer",
                 boxShadow:"0 6px 16px rgba(15,118,110,0.28)",background:"linear-gradient(135deg,#0f766e,#14a89b)",color:"#fff",fontSize:14,fontWeight:700,
                 letterSpacing:"0.5px",marginTop:modern?0:10}}>
-              SUBMIT PURCHASE BILL
+              {saving?"Saving...":"SUBMIT PURCHASE BILL"}
             </button>
   );
   const summaryBlock=(
