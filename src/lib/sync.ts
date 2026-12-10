@@ -165,7 +165,7 @@ const isNetwork = (m: string) => !m || /fetch|network|timeout|load failed|abort|
 
 // The server refused (or another user changed the same record): throw the local change away, load the server's version, tell the user
 async function revertToServer(why: string) {
-  state.outbox = [];
+  state.outbox = []; afterQ = [];
   try { await fullLoad(); emit("as-cloud-refresh", {}); gate("rejected", why); }
   catch { gate("neterr", "No internet connection. Your last change is NOT saved."); }
 }
@@ -196,9 +196,23 @@ export async function flushNow(): Promise<void> {
       if ((data as CommitResult).renumbered?.length) emit("as-cloud-refresh", {});
     }
     if (lastGate.state === "saving") gate("idle");   // never hide an error message that is still waiting for the user
+    if (lastGate.state === "idle") drainAfterSave();
   } catch (e) {
     gate("neterr", isNetwork(msgOf(e)) ? "No internet connection. Your last change is NOT saved yet." : "Server problem: " + msgOf(e) + ". Your last change is NOT saved yet.");
   } finally { busy = false; }
+}
+
+// ---------- "do this only after the server said yes" ----------
+// Modules put their success work (sound, print, animation, clearing the form) into afterSave(). It runs once every pending change
+// is confirmed by the server. If the server refuses, or the user discards the change, it never runs.
+let afterQ: Array<() => void> = [];
+export function afterSave(fn: () => void): void {
+  if (!ready || stopped) { fn(); return; }          // not in cloud mode: nothing to wait for
+  afterQ.push(fn); clearTimeout(flushTimer); flushTimer = setTimeout(() => { void flushNow(); }, 0);
+}
+function drainAfterSave() {
+  if (!afterQ.length || state.outbox.length || computeOps().ops.length) return;
+  const q = afterQ; afterQ = []; q.forEach((f) => { try { f(); } catch { /* a screen problem must not stop the others */ } });
 }
 
 // Buttons of the lock screen
