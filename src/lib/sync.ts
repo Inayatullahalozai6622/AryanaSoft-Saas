@@ -12,7 +12,7 @@ type Batch = { id: string; ops: Op[]; hashes: Record<string, string> };
 type Base = { rev: number; h: string };
 type State = { chg: number; outbox: Batch[] };
 type ServerDoc = { id: string; rev: number; data: unknown };
-type CommitResult = { chg: number; results: { coll: string; id: string; rev: number; deleted?: boolean }[]; renumbered: { coll: string; id: string; no: string; was: string }[] };
+type CommitResult = { chg: number; results: { coll: string; id: string; rev: number; deleted?: boolean }[]; renumbered: { coll: string; id: string; no: string; was: string; field?: string }[] };
 type ChangeRow = { coll: string; id: string; rev: number; deleted: boolean; data: unknown };
 
 const SEP = "\u0001";
@@ -143,7 +143,7 @@ function applyCommit(batch: Batch, r: CommitResult) {
   for (const n of r.renumbered || []) {
     const arr = d[n.coll] as Rec[] | undefined; const rec = Array.isArray(arr) ? arr.find((x) => isRec(x) && String(x.id) === n.id) : undefined;
     if (rec) {
-      rec.no = n.no; base.set(n.coll + SEP + n.id, { rev: base.get(n.coll + SEP + n.id)?.rev || 1, h: hash(rec) });
+      rec[n.field || "no"] = n.no; base.set(n.coll + SEP + n.id, { rev: base.get(n.coll + SEP + n.id)?.rev || 1, h: hash(rec) });
       const re = new RegExp("(?<![\\w-])" + escapeRe(n.was) + "(?![\\w-])", "g");
       for (const op of batch.ops) {   // linked records saved together with the bill (cashbook, stock history ...) mention its number too
         if (op.op !== "put" || (op.coll === n.coll && op.id === n.id)) continue;
