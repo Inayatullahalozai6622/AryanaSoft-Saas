@@ -1,6 +1,7 @@
 // AryanaSoft: module "customer-payment" (auto-split from the original single file; code unchanged)
 
 import { Printer } from "lucide-react";
+import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { useEffect, useRef, useState } from "react";
 import { r2 } from "./bill-common.jsx";
 import { SOA_CARD } from "./customer-soa.jsx";
@@ -149,8 +150,8 @@ export function cancelPaymentCore0(kind,payId,reason){
 }
 
 function CancelPaymentModal({pay,kind,cur,onClose,onDone}){
-  const [reason,setReason]=useState(""); const [err,setErr]=useState("");
-  const go=()=>{ const e=cancelPaymentCore(kind,pay.id,reason); if(e){ setErr(e); return; } playConfirmSound(); onDone(); };
+  const [reason,setReason]=useState(""); const [err,setErr]=useState(""); const saving=useSaving();
+  const go=()=>{ if(saving) return; const e=cancelPaymentCore(kind,pay.id,reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
   return (
     <Modal title={`Cancel Payment ${pay.refNo||""}`} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>
@@ -163,7 +164,7 @@ function CancelPaymentModal({pay,kind,cur,onClose,onDone}){
       {err&&<div data-pt="cancel-err" style={{fontSize:13,color:C.red[600],marginTop:6}}>{err}</div>}
       <div style={{display:"flex",justifyContent:"flex-end",gap:8,marginTop:12}}>
         <Btn variant="ghost" onClick={onClose}>Keep Payment</Btn>
-        <Btn variant="danger" onClick={go}><span data-pt="cancel-go">Cancel Payment</span></Btn>
+        <Btn variant="danger" onClick={go}><span data-pt="cancel-go">{saving?"Saving...":"Cancel Payment"}</span></Btn>
       </div>
     </Modal>);
 }
@@ -370,7 +371,8 @@ export function CustomerPaymentModule({ navigate }) {
   const [printSize,setPrintSize]=useState(po.printDefault||"none");
   const [chequeNo,setChequeNo]=useState("");
   const [soaDate,setSoaDate]=useState("");
-  const busyRef=useRef(false);
+  const busyRef=useRef(false); const pendingRef=useRef(false);
+  const saving=useSaving();
   const [editPay, setEditPay] = useState(null);
 
   const numOnly = e => {
@@ -380,7 +382,7 @@ export function CustomerPaymentModule({ navigate }) {
 
   // Live outstanding recalculates whenever amount or deduction changes.
   const amt = parseFloat(amount)    || 0;
-  const ded = parseFloat(deduction) || 0;
+  const ded = payMode === "receive" ? (parseFloat(deduction) || 0) : 0;   // a discount exists only on money RECEIVED
 
   // Current outstanding from SOA
   const currentOutstanding = selCust ? calcCustomerDisplayBalance(selCust.id) : 0;
@@ -431,7 +433,7 @@ export function CustomerPaymentModule({ navigate }) {
     const c=(DB.get("customers")||[]).find(x=>x.id===id); if(c) pickCust(c);
   },[]);
 
-  const submitPayment=()=>{ try{ dbTxn(()=>submitPaymentRaw()); }catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
+  const submitPayment=()=>{ if(saving) return; try{ dbTxn(()=>submitPaymentRaw()); }catch(e){ busyRef.current=false; pendingRef.current=false; setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
   const submitPaymentRaw = () => {
     if (!selCustId)             { setErrMsg("Please select a customer.");                               return; }
     if (amt <= 0)               { setErrMsg("Enter a valid amount.");                            return; }
@@ -439,7 +441,7 @@ export function CustomerPaymentModule({ navigate }) {
     { const bm=payBlockMsg(chk,po); if(bm){ setErrMsg(bm); return; } }
     { const se=soaDateErr(soaDate,"sale",selCustId); if(se){ setErrMsg(se); return; } }
     if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
+    busyRef.current=true; setTimeout(()=>{ if(!pendingRef.current) busyRef.current=false; },700);
 
     const today  = todayS();
     const refId  = genId();
@@ -504,14 +506,19 @@ export function CustomerPaymentModule({ navigate }) {
       }
     }
 
-    // Full form reset for next entry
-    setSelCust(null); setSelCustId(""); setCustSearch("");
-    setAmount(""); setDeduction(""); setNote(""); setChequeNo(""); setSoaDate("");
-    setPayMode("receive"); setPayMethod("cash");
-    setSelBankId("");
-    playConfirmSound();
-    setErrMsg("");
-    if(printSize!=="none") openPrintWindow(buildPaymentReceiptHTML(payRecord,"customer",printSize), printSize);
+    // everything below happens only AFTER the server has confirmed the save
+    pendingRef.current=true; busyRef.current=true; setTimeout(()=>{ pendingRef.current=false; busyRef.current=false; },30000);
+    afterSave(()=>{
+      pendingRef.current=false; busyRef.current=false;
+      // Full form reset for next entry
+      setSelCust(null); setSelCustId(""); setCustSearch("");
+      setAmount(""); setDeduction(""); setNote(""); setChequeNo(""); setSoaDate("");
+      setPayMode("receive"); setPayMethod("cash");
+      setSelBankId("");
+      playConfirmSound();
+      setErrMsg("");
+      if(printSize!=="none") openPrintWindow(buildPaymentReceiptHTML(payRecord,"customer",printSize), printSize);
+    });
   };
 
   const tabSt = active => ({
@@ -621,7 +628,7 @@ export function CustomerPaymentModule({ navigate }) {
               {/* Payment Mode */}
               <div>
                 <div style={{fontSize:13,fontWeight:500,color:"var(--as-text-2)",marginBottom:4}}>Payment Mode</div>
-                <select value={payMode} onChange={e=>{setPayMode(e.target.value);setPayMethod("cash");}}
+                <select value={payMode} onChange={e=>{setPayMode(e.target.value);setPayMethod("cash");setDeduction("");}}
                   style={fld()}>
                   <option value="receive">Receive Payment</option>
                   <option value="send">Send Payment</option>
@@ -707,13 +714,13 @@ export function CustomerPaymentModule({ navigate }) {
             </div>
 
             <PayPrintRow value={printSize} onChange={setPrintSize} extra={<SoaDate value={soaDate} onChange={setSoaDate} warn={soaWarnPay("sale",selCustId,soaDate)}/>}/>
-            <button data-pt="submit" onClick={submitPayment}
+            <button data-pt="submit" onClick={submitPayment} disabled={saving}
               style={{width:"100%",height:42,marginTop:16,
                 background:"linear-gradient(135deg,#16a34a,#15803d)",
                 color:"#fff",border:"none",borderRadius:8,
                 fontSize:14,fontWeight:700,cursor:"pointer",letterSpacing:"0.5px",
                 boxShadow:"0 4px 12px rgba(22,163,74,0.3)"}}>
-              Submit Transaction
+              {saving?"Saving...":"Submit Transaction"}
             </button>
           </div>
 
@@ -810,7 +817,7 @@ function PayEditModal({ pay, cur, allBanks, onClose, onSaved }) {
   const [chequeNo, setChequeNo] = useState(pay.chequeNo||"");
   const po=payOpts();
   const [soaDate, setSoaDate] = useState(pay.soaDate||"");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); const saving=useSaving();
 
   const editMethodOptions = payMode === "receive"
     ? [["cash","Paid to Shop"],["bank","Paid to Bank"]]
@@ -828,7 +835,7 @@ function PayEditModal({ pay, cur, allBanks, onClose, onSaved }) {
   };
 
   // all-or-nothing: every cashbook / bank / stock / bill change of this edit is saved together or rolled back together
-  const save = ()=>{ try{ dbTxn(()=>saveRaw()); }catch(err){ setErr("Could not save — nothing was changed. "+(err&&err.message||err)); } };
+  const save = ()=>{ if(saving) return; try{ dbTxn(()=>saveRaw()); }catch(err){ setErr("Could not save — nothing was changed. "+(err&&err.message||err)); } };
   const saveRaw = ()=>{
     if(!selCust){setErr("Please select a customer from the list.");return;}
     const amt = parseFloat(amtRef.current)||0;
@@ -891,8 +898,7 @@ function PayEditModal({ pay, cur, allBanks, onClose, onSaved }) {
     discountEntrySync({sourceType:"cust_payment_discount", sourceId:pay.id, title:"Customer Discount",
       amount:(payMode==="receive" ? ded : 0), date:origDate, createdAt:origCreatedAt,
       refNo:pay.refNo||"", party:selCust.name, note:noteRef.current.trim()});
-    playConfirmSound();
-    onSaved();
+    afterSave(()=>{ playConfirmSound(); onSaved(); });
   };
 
   const fld={width:"100%",height:34,border:`1px solid ${C.slate[200]}`,borderRadius:6,
@@ -980,7 +986,7 @@ function PayEditModal({ pay, cur, allBanks, onClose, onSaved }) {
             placeholder="Note…" style={fld}/>
         </div>
         <ErrBox msg={err}/>
-        <Btn onClick={save} style={{background:"#1769e0"}} size="md">Update Transaction</Btn>
+        <Btn onClick={save} style={{background:"#1769e0"}} size="md">{saving?"Saving...":"Update Transaction"}</Btn>
       </div>
     </div>
   );

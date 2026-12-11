@@ -6,6 +6,7 @@ import { PayHistoryPanel, PayPrintRow, PayWarnBox, buildPaymentReceiptHTML, next
 import { navPreset, presetTab, setNavPreset } from "./dashboard.jsx";
 import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, soaLogAdd, soaWarnPay, todayS } from "./dates-entries.jsx";
 import { DB, dbTxn } from "./db.jsx";
+import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { PName, fmtAmt } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
 import { calcCustomerDisplayBalance, calcSupplierDisplayBalance } from "./ledger.jsx";
@@ -42,11 +43,12 @@ export function SupplierPaymentModule({ navigate }) {
   const [printSize,setPrintSize]=useState(po.printDefault||"none");
   const [chequeNo,setChequeNo]=useState("");
   const [soaDate,setSoaDate]=useState("");
-  const busyRef=useRef(false);
+  const busyRef=useRef(false); const pendingRef=useRef(false);
+  const saving=useSaving();
   const [editPay, setEditPay] = useState(null);
 
   const amt = parseFloat(amount)||0;
-  const ded = payMethod==="customer" ? 0 : (parseFloat(deduction)||0);   // a customer paying the supplier gets no deduction
+  const ded = (payMethod==="customer" || payMode!=="send") ? 0 : (parseFloat(deduction)||0);   // a customer paying the supplier gets no deduction
 
   const allSups  = (DB.get("suppliers")||[]).filter(s=>s.status!=="inactive" && s.profileType!=="customer");
   const allCusts = (DB.get("customers")||[]).filter(c=>c.status!=="inactive" && c.profileType!=="supplier");
@@ -86,7 +88,7 @@ export function SupplierPaymentModule({ navigate }) {
     ["customer", payMode==="send"?"Paid from Customer":"Paid to Customer"],
   ];
 
-  const submitPayment=()=>{ try{ dbTxn(()=>submitPaymentRaw()); }catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
+  const submitPayment=()=>{ if(saving) return; try{ dbTxn(()=>submitPaymentRaw()); }catch(e){ busyRef.current=false; pendingRef.current=false; setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
   const submitPaymentRaw = () => {
     if(!selSupId)              {setErrMsg("Please select a supplier."); return;}
     if(amt<=0)                 {setErrMsg("Enter a valid amount."); return;}
@@ -94,7 +96,7 @@ export function SupplierPaymentModule({ navigate }) {
     if(payMethod==="customer"&&!selCustId) {setErrMsg("Please select a customer."); return;}
     { const bm=payBlockMsg(chk,po); if(bm){ setErrMsg(bm); return; } }
     if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
+    busyRef.current=true; setTimeout(()=>{ if(!pendingRef.current) busyRef.current=false; },700);
 
     { const se=soaDateErr(soaDate,"purchase",selSupId); if(se){ setErrMsg(se); return; } }
     const today = todayS();
@@ -188,15 +190,19 @@ export function SupplierPaymentModule({ navigate }) {
       }
     }
 
-    // Reset
-    setSelSup(null); setSelSupId(""); setSupSearch("");
-    setSelCust(null); setSelCustId(""); setCustSearch("");
-    setAmount(""); setDeduction(""); setNote(""); setChequeNo(""); setSoaDate("");
-    setPayMode("send"); setPayMethod("cash");
-    setSelBankId("");
-    playConfirmSound();
-    setErrMsg("");
-    if(printSize!=="none") openPrintWindow(buildPaymentReceiptHTML(payRecord,"supplier",printSize), printSize);
+    // everything below happens only AFTER the server has confirmed the save
+    pendingRef.current=true; busyRef.current=true; setTimeout(()=>{ pendingRef.current=false; busyRef.current=false; },30000);
+    afterSave(()=>{
+      pendingRef.current=false; busyRef.current=false;
+      setSelSup(null); setSelSupId(""); setSupSearch("");
+      setSelCust(null); setSelCustId(""); setCustSearch("");
+      setAmount(""); setDeduction(""); setNote(""); setChequeNo(""); setSoaDate("");
+      setPayMode("send"); setPayMethod("cash");
+      setSelBankId("");
+      playConfirmSound();
+      setErrMsg("");
+      if(printSize!=="none") openPrintWindow(buildPaymentReceiptHTML(payRecord,"supplier",printSize), printSize);
+    });
   };
 
   const fld=(x={})=>({
@@ -285,7 +291,7 @@ export function SupplierPaymentModule({ navigate }) {
               <div>
                 <div style={{fontSize:13,fontWeight:500,color:"var(--as-text-2)",marginBottom:4}}>Payment Mode</div>
                 <select value={payMode}
-                  onChange={e=>{setPayMode(e.target.value);setPayMethod("cash");}}
+                  onChange={e=>{setPayMode(e.target.value);setPayMethod("cash");setDeduction("");}}
                   style={fld()}>
                   <option value="send">Send Payment</option>
                   <option value="receive">Receive Payment</option>
@@ -404,13 +410,13 @@ export function SupplierPaymentModule({ navigate }) {
             </div>
 
             <PayPrintRow value={printSize} onChange={setPrintSize} extra={<SoaDate value={soaDate} onChange={setSoaDate} warn={soaWarnPay("purchase",selSupId,soaDate)}/>}/>
-            <button data-pt="submit" onClick={submitPayment}
+            <button data-pt="submit" onClick={submitPayment} disabled={saving}
               style={{width:"100%",height:42,marginTop:16,
                 background:"linear-gradient(135deg,#0f766e,#0d9488)",
                 color:"#fff",border:"none",borderRadius:8,
                 fontSize:14,fontWeight:700,cursor:"pointer",letterSpacing:"0.5px",
                 boxShadow:"0 4px 12px rgba(15,118,110,0.3)"}}>
-              Submit Transaction
+              {saving?"Saving...":"Submit Transaction"}
             </button>
           </div>
 
@@ -494,7 +500,8 @@ function SupPayEditModal({pay, cur, allBanks, onClose, onSaved}){
   const handleSupInput = val=>{ setSupSearch(val); setSupDropOpen(true); setSelSup(null); };
 
   // all-or-nothing: every cashbook / bank / stock / bill change of this edit is saved together or rolled back together
-  const save = ()=>{ try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
+  const saving=useSaving();
+  const save = ()=>{ if(saving) return; try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
   const saveRaw = ()=>{
     if(!selSup){setErrMsg("Please select a supplier from the list.");return;}
     const amt = parseFloat(amtRef.current)||0;
@@ -583,8 +590,7 @@ function SupPayEditModal({pay, cur, allBanks, onClose, onSaved}){
         DB.set("customer_payments",cps);
       }
     }
-    playConfirmSound();
-    onSaved();
+    afterSave(()=>{ playConfirmSound(); onSaved(); });
   };
 
   const fld=(x={})=>({width:"100%",height:34,border:`1px solid ${C.slate[200]}`,
@@ -682,7 +688,7 @@ function SupPayEditModal({pay, cur, allBanks, onClose, onSaved}){
         <button onClick={save}
           style={{width:"100%",height:38,borderRadius:6,border:"none",cursor:"pointer",
             background:"#1769e0",color:"#fff",fontSize:14,fontWeight:700}}>
-          ✓ Update Payment
+          {saving?"Saving...":"✓ Update Payment"}
         </button>
       </div>
     </div>
