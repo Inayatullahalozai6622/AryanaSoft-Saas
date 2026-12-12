@@ -7,6 +7,7 @@ import { daCsv } from "./daily-activities.jsx";
 import { DashGuard, DashKpi, dashKpiGrid, daysBetween, overdueParties, setNavPreset } from "./dashboard.jsx";
 import { genId, todayS } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { PName, fmtAmt, fmtDate } from "./format-utils.jsx";
 import { PagerBar, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
 import { C, QuickIcon } from "./layout.jsx";
@@ -34,7 +35,7 @@ import { Btn, Empty, Modal, PrintBtn, Tbl } from "./ui-kit.jsx";
 // Party names are compared with ALL spaces removed and case ignored, so "Ali Khan", "ali  khan" and "AliKhan" are one name.
 export const normPartyName = n => String(n||"").toLowerCase().replace(/[\s\u00A0]+/g,"");
 
-function partyHistory(id){
+export function partyHistory(id){
   const party = (DB.get("customers")||[]).find(c=>c.id===id) || (DB.get("suppliers")||[]).find(sp=>sp.id===id);
   const ids = new Set([id, party?.linkedCustomerId, party?.linkedSupplierId].filter(Boolean));
   let n = 0;
@@ -58,10 +59,10 @@ function PartyDeleteModal({id,kind,cur,onClose,onDone}){
   // A "Both" party is one person with two records (customer + supplier): delete / deactivate must act on both, never leave one half behind
   const otherColl = kind==="customer"?"suppliers":"customers";
   const otherId   = kind==="customer"?party.linkedSupplierId:party.linkedCustomerId;
-  const doDelete = ()=>{ DB.set(coll,(DB.get(coll)||[]).filter(p=>p.id!==id));
-    if(otherId) DB.set(otherColl,(DB.get(otherColl)||[]).filter(p=>p.id!==otherId)); onDone(); };
-  const doDeactivate = ()=>{ DB.set(coll,(DB.get(coll)||[]).map(p=>p.id===id?{...p,status:"inactive"}:p));
-    if(otherId) DB.set(otherColl,(DB.get(otherColl)||[]).map(p=>p.id===otherId?{...p,status:"inactive"}:p)); onDone(); };
+  // the server decides (a profile with transactions or an opening balance can only be deactivated) and acts on both halves of a "Both" party
+  const [busy,setBusy]=useState(false); const [msg,setMsg]=useState("");
+  const doDelete = async ()=>{ if(busy) return; setBusy(true); setMsg(""); const r=await runCommand("party_delete",{p_kind:kind,p_id:id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
+  const doDeactivate = async ()=>{ if(busy) return; setBusy(true); setMsg(""); const r=await runCommand("party_deactivate",{p_kind:kind,p_id:id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
   return (
     <Modal title={h.any?`Deactivate ${label}`:`Delete ${label}`} onClose={onClose} width={400}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:14,lineHeight:1.7}}>
@@ -74,10 +75,11 @@ function PartyDeleteModal({id,kind,cur,onClose,onDone}){
           {Math.abs(bal)>0.0001 && <div style={{marginTop:8,color:C.amber[600]}}>Balance {cur} {fmtAmt(bal)} still remains and will still be counted in Financial reports.</div>}
         </>}
       </div>
+      {msg && <div style={{color:"#dc2626",fontSize:12.5,marginBottom:10}}>{msg}</div>}
       <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
         <Btn onClick={onClose} variant="ghost">{h.any&&inactive?"Close":"Cancel"}</Btn>
-        {!h.any && <Btn variant="danger" onClick={doDelete}>Delete</Btn>}
-        {h.any && !inactive && <Btn variant="primary" onClick={doDeactivate}>Deactivate</Btn>}
+        {!h.any && <Btn variant="danger" onClick={doDelete}>{busy?"Saving...":"Delete"}</Btn>}
+        {h.any && !inactive && <Btn variant="primary" onClick={doDeactivate}>{busy?"Saving...":"Deactivate"}</Btn>}
       </div>
     </Modal>
   );
@@ -392,9 +394,13 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
   const waRef          = useRef(editItem?.whatsapp                 || "");
   const notesRef       = useRef(editItem?.notes                    || "");
   const creditLimitRef = useRef(editItem?.creditLimit?.toString()  || "");
-  const debitRef       = useRef("");
-  const creditRef      = useRef("");
-  const [obHas,setObHas]  = useState({d:false,c:false}); // opening balance: only one side may be filled
+  // the opening balance can be set when the customer is added and changed only while the customer has no transactions (the server enforces it)
+  const showOpening = !isEdit || partyHistory(editItem.id).count===0;
+  const open0 = editItem?.openingBalance || 0;
+  const debitRef       = useRef(open0>0 ? String(open0) : "");
+  const creditRef      = useRef(open0<0 ? String(-open0) : "");
+  const [obHas,setObHas]  = useState({d:open0>0,c:open0<0}); // opening balance: only one side may be filled
+  const [saving,setSaving] = useState(false);
 
   // useState only for UI-controlling values
   const [area,        setArea]        = useState(editItem?.area        || "");
@@ -403,110 +409,20 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
   const [profileType, setProfileType] = useState(editItem?.profileType || "customer");
   const [err,         setErr]         = useState("");
 
-  const save = () => {
-    const name        = nameRef.current.trim();
-    const phone       = phoneRef.current.trim();
-    const address     = addressRef.current.trim();
-    const email       = emailRef.current.trim();
-    const xtra        = partyOpts().extra ? {whatsapp:waRef.current.trim(), notes:notesRef.current.trim()} : {};
-    const creditLimit = parseFloat(creditLimitRef.current) || 0;
-    const debitAmt    = parseFloat(debitRef.current)  || 0;
-    const creditAmt   = parseFloat(creditRef.current) || 0;
-
-    if (!name) { setErr("Customer name is required"); return; }
-
-    const customers = DB.get("customers");
-    const dupName = customers.find(c=>normPartyName(c.name)===normPartyName(name) && c.id!==editItem?.id);
-    if (dupName) { setErr(`This name is already taken by an existing customer: ${dupName.name}`); return; }
-    if (phone) {
-      const dup = customers.find(c=>c.phone===phone && c.id!==editItem?.id);
-      if (dup) { setErr(`Phone already used by: ${dup.name}`); return; }
-    }
-    // Cross-side check — skip when the deliberate "Both" link is being used
-    if (profileType!=="both") {
-      const suppliers = DB.get("suppliers")||[];
-      const crossDup = suppliers.find(s =>
-        normPartyName(s.name)===normPartyName(name) &&
-        !(editItem && s.linkedCustomerId===editItem.id)
-      );
-      if (crossDup) { setErr(`This name already exists in the Supplier profile: ${crossDup.name}`); return; }
-    }
-
-    let custId = editItem?.id;
-    let linkedSupplierId = editItem?.linkedSupplierId || "";
-
-    if (isEdit) {
-      const idx = customers.findIndex(c=>c.id===editItem.id);
-      if (idx!==-1) {
-        customers[idx] = {
-          ...customers[idx],
-          name, phone, address, email,
-          area, creditLimit, status, profileType, priceLevel, ...xtra,
-        };
-      }
-      DB.set("customers", customers);
-    } else {
-      // openingBalance saved separately — SOA uses this as first entry
-      const openAmt = debitAmt>0 ? debitAmt : (creditAmt>0 ? -creditAmt : 0);
-      custId = genId();
-      customers.push({
-        id: custId, name, phone, address, email,
-        area, creditLimit, status, profileType, priceLevel, ...xtra,
-        openingBalance: openAmt, // SOA reads this
-        createdAt: new Date().toISOString(),
-      });
-      DB.set("customers", customers);
-    }
-
-    // "Supplier" (pure shift) or "Both" — ensure a linked Supplier record exists.
-    // Each side keeps its own separate record & balance, never merged — Sale Bills only
-    // ever touch this Customer record, Purchase Bills only ever touch the linked Supplier
-    // record below. profileType is kept in sync on both linked records so console-list
-    // visibility (filtered by profileType) stays consistent from either side. Old history
-    // on this Customer record is never deleted, even when shifted to Supplier-only — the
-    // linked Supplier's SOA pulls it in automatically via the existing combined-ledger view.
-    if (profileType==="supplier" || profileType==="both") {
-      const suppliers = DB.get("suppliers")||[];
-      if (!linkedSupplierId || !suppliers.find(s=>s.id===linkedSupplierId)) {
-        const existingByName = suppliers.find(s=>s.name?.trim().toLowerCase()===name.toLowerCase() && !s.linkedCustomerId);
-        if (existingByName) {
-          linkedSupplierId = existingByName.id;
-          existingByName.linkedCustomerId = custId;
-          existingByName.profileType = profileType;
-        } else {
-          linkedSupplierId = genId();
-          suppliers.push({
-            id: linkedSupplierId, name, phone, address, email,
-            area, status, profileType, linkedCustomerId: custId,
-            openingBalance:0, createdAt:new Date().toISOString(),
-          });
-        }
-        DB.set("suppliers", suppliers);
-        const cs2 = DB.get("customers");
-        const i2 = cs2.findIndex(c=>c.id===custId);
-        if (i2!==-1) { cs2[i2].linkedSupplierId = linkedSupplierId; DB.set("customers", cs2); }
-      } else {
-        // Already linked — keep the counterpart in step: profile type AND the shared details (name, phone, address, email, status)
-        const sIdx = suppliers.findIndex(s=>s.id===linkedSupplierId);
-        if (sIdx!==-1) {
-          const sp = suppliers[sIdx];
-          if (sp.profileType!==profileType || sp.name!==name || sp.phone!==phone || sp.address!==address || sp.email!==email || sp.status!==status) {
-            suppliers[sIdx] = {...sp, profileType, name, phone, address, email, status};
-            DB.set("suppliers", suppliers);
-          }
-        }
-      }
-    } else if (linkedSupplierId) {
-      // Switched back to pure "Customer" — sync the linked Supplier's profileType too
-      // (hides it from the Supplier console list; the record itself is never deleted).
-      const suppliers = DB.get("suppliers")||[];
-      const sIdx = suppliers.findIndex(s=>s.id===linkedSupplierId);
-      if (sIdx!==-1 && suppliers[sIdx].profileType!==profileType) {
-        suppliers[sIdx].profileType = profileType;
-        DB.set("suppliers", suppliers);
-      }
-    }
-
+  // Everything is checked and saved by the server (duplicates, linked supplier record, opening balance rule, permissions).
+  const save = async () => {
+    if (saving) return;
+    const payload = {
+      ...(isEdit ? { id: editItem.id } : {}),
+      name: nameRef.current.trim(), phone: phoneRef.current.trim(), address: addressRef.current.trim(), email: emailRef.current.trim(),
+      area, creditLimit: parseFloat(creditLimitRef.current) || 0, status, profileType, priceLevel,
+      ...(partyOpts().extra ? { whatsapp: waRef.current.trim(), notes: notesRef.current.trim() } : {}),
+      ...(showOpening ? { debit: parseFloat(debitRef.current) || 0, credit: parseFloat(creditRef.current) || 0 } : {}),
+    };
+    setSaving(true); setErr("");
+    const r = await runCommand("party_save", { p_kind: "customer", p_party: payload });
+    setSaving(false);
+    if (!r.ok) { setErr(r.error); return; }
     playConfirmSound();
     onSaved(); onClose();
   };
@@ -634,8 +550,8 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
               </div>)}
           </div>
 
-          {/* Opening Balance — add only */}
-          {!isEdit && (
+          {/* Opening Balance — until the first transaction */}
+          {showOpening && (
             <div style={{background:C.slate[50],border:`1px solid ${C.slate[150]||C.slate[200]}`,
               borderRadius:8,padding:16,marginTop:4}}>
               <div style={{fontSize:13,fontWeight:700,color:"var(--as-text-2)",
@@ -645,7 +561,7 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
 
               <div style={{marginBottom:12}}>
                 <label style={{...lbl,color:C.green[700]}}>Debit Amount (They Owe Us)</label>
-                <input onChange={e=>{debitRef.current=e.target.value;setObHas(o=>({...o,d:parseFloat(e.target.value)>0}));}}
+                <input defaultValue={debitRef.current} onChange={e=>{debitRef.current=e.target.value;setObHas(o=>({...o,d:parseFloat(e.target.value)>0}));}}
                   disabled={obHas.c}
                   placeholder="0.00" type="number"
                   style={{...fld,opacity:obHas.c?0.45:1,cursor:obHas.c?"not-allowed":"text",border:`1.5px solid ${C.green[300]||"#86efac"}`,background:"#fff"}}
@@ -655,7 +571,7 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
 
               <div style={{marginBottom:8}}>
                 <label style={{...lbl,color:C.red[600]}}>Credit Amount (We Owe Them)</label>
-                <input onChange={e=>{creditRef.current=e.target.value;setObHas(o=>({...o,c:parseFloat(e.target.value)>0}));}}
+                <input defaultValue={creditRef.current} onChange={e=>{creditRef.current=e.target.value;setObHas(o=>({...o,c:parseFloat(e.target.value)>0}));}}
                   disabled={obHas.d}
                   placeholder="0.00" type="number"
                   style={{...fld,opacity:obHas.d?0.45:1,cursor:obHas.d?"not-allowed":"text",border:`1.5px solid ${C.red[300]||"#fca5a5"}`,background:"#fff"}}
@@ -664,7 +580,7 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
               </div>
 
               <div style={{fontSize:12.5,color:"var(--as-text-3)",lineHeight:1.6}}>
-                Set only once on account creation.
+                Can be set when the account is created, and changed until its first transaction.
               </div>
             </div>
           )}
@@ -675,7 +591,7 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
       <div style={{display:"flex",gap:8,justifyContent:"flex-end",marginTop:20,
         paddingTop:16,borderTop:`1px solid ${C.slate[100]}`}}>
         <Btn onClick={onClose} variant="ghost">Cancel</Btn>
-        <Btn onClick={save}>{isEdit?"Save Changes":"Save Customer"}</Btn>
+        <Btn onClick={save}>{saving?"Saving...":(isEdit?"Save Changes":"Save Customer")}</Btn>
       </div>
     </Modal>
   );

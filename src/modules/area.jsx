@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { genId } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { DateTimeCell } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
 import { ErrBox, RowActionsMenu, useBackState } from "./shell-widgets.jsx";
@@ -24,23 +25,19 @@ export function AreaListModule() {
   const reload = ()=>setAreas([...DB.get("areas")]);
   const closeForm = ()=>{setShowForm(false);setEditItem(null);setRegion("");setArea("");setErr("");};
 
-  const save = ()=>{
-    if(!region.trim()){setErr("Region is required");return;}
-    if(!area.trim()){setErr("Area name is required");return;}
-    let list = DB.get("areas");
-    if(editItem){
-      list = list.map(a=>a.id===editItem.id?{...a,region:region.trim(),area:area.trim()}:a);
-    } else {
-      if(list.find(a=>a.region.toLowerCase()===region.trim().toLowerCase()&&a.area.toLowerCase()===area.trim().toLowerCase())){
-        setErr("This Region + Area already exists"); return;
-      }
-      list.push({id:genId(),region:region.trim(),area:area.trim(),createdAt:new Date().toISOString()});
-    }
-    DB.set("areas",list); reload(); closeForm();
+  // The server checks (region and area required, no duplicate Region + Area, staff permission) and saves; renaming an area renames it on every customer / supplier that uses it.
+  const [saving,setSaving] = useState(false);
+  const save = async ()=>{
+    if(saving) return;
+    setSaving(true); setErr("");
+    const r = await runCommand("area_save",{p_area:{...(editItem?{id:editItem.id}:{}),region:region.trim(),area:area.trim()}});
+    setSaving(false);
+    if(!r.ok){ setErr(r.error); return; }
+    reload(); closeForm();
   };
 
   const startEdit = it=>{setEditItem(it);setRegion(it.region);setArea(it.area);setErr("");setShowForm(true);};
-  const doDelete  = id=>{DB.set("areas",DB.get("areas").filter(a=>a.id!==id));reload();setDeleteId(null);};
+  const doDelete  = async id=>{ const r=await runCommand("area_delete",{p_id:id}); if(!r.ok){ setErr(r.error); setDeleteId(null); return; } reload(); setDeleteId(null); };
 
   const filtered = areas.filter(a=>
     a.region.toLowerCase().includes(search.toLowerCase())||
@@ -92,7 +89,7 @@ export function AreaListModule() {
           <ErrBox msg={err}/>
           <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
             <Btn onClick={closeForm} variant="ghost">Cancel</Btn>
-            <Btn onClick={save}>{editItem?"Save Changes":"Add Area"}</Btn>
+            <Btn onClick={save}>{saving?"Saving...":(editItem?"Save Changes":"Add Area")}</Btn>
           </div>
         </Modal>
       )}

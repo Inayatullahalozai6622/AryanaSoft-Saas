@@ -9,6 +9,7 @@ import { normPartyName } from "./customers.jsx";
 import { navPreset } from "./dashboard.jsx";
 import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { DB, dbTxn } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { AMT_MAX, PName, fmtAmt } from "./format-utils.jsx";
 import { fifoPlan, recomputeItemCost, saleBillStockOut } from "./inventory-core.jsx";
 import { findItemByCode } from "./inventory-ui.jsx";
@@ -358,10 +359,21 @@ export function NewBillModule({navigate}){
     return ()=>clearTimeout(t);
   },[cart,custSearch,discType,discVal,extraAmt,cashAmt,bankSplits,comments,returnCash]);
 
-  const submitBill=()=>{
+  const quickRef=useRef(null);   // a customer typed into the bill is created by the SERVER first; the bill then uses the id the server gave
+  const submitBill=async()=>{
     if(subRef.current) return; subRef.current=true;
     let done=false;
-    try{ done=dbTxn(()=>submitBillCore())===true; }
+    try{
+      let r=dbTxn(()=>submitBillCore());
+      if(r==="NEED_PARTY"){
+        const q=await runCommand("party_save",{p_kind:"customer",p_party:{name:custSearch.trim(),phone:custPhoneRef.current,address:custAddressRef.current,area:custArea,status:"active",profileType:"customer",creditLimit:0}});
+        if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+        quickRef.current={key:custSearch.trim()+"|"+custPhoneRef.current,party:q.data.party};
+        r=dbTxn(()=>submitBillCore());
+      }
+      done=r===true;
+      if(done) quickRef.current=null;
+    }
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
     finally {
       if(done){ afterSave(()=>{ subRef.current=false; }); setTimeout(()=>{ subRef.current=false; },30000); }   // released once the server has confirmed
@@ -407,13 +419,9 @@ export function NewBillModule({navigate}){
     const billNo=nextBillNo(),billId=genId(),today=todayS();
     let customerId="walk-in",customerName=custSearch.trim()||"Walk In Customer";
     if(isNewCust&&custSearch.trim()){
-      // New customer — no balance field, SOA calculates from bills
-      const nc={id:genId(),name:custSearch.trim(),phone:custPhoneRef.current,
-        address:custAddressRef.current,area:custArea,status:"active",
-        profileType:"customer",openingBalance:0,creditLimit:0,
-        createdAt:new Date().toISOString()};
-      const custs=DB.get("customers");custs.push(nc);DB.set("customers",custs);
-      customerId=nc.id;customerName=nc.name;
+      // New customer: the server creates it (and checks name / phone duplicates, area, permission) before the bill is saved
+      if(!quickRef.current||quickRef.current.key!==custSearch.trim()+"|"+custPhoneRef.current) return "NEED_PARTY";
+      customerId=quickRef.current.party.id;customerName=quickRef.current.party.name;
     }else if(selCust){customerId=selCust.id;customerName=selCust.name;}
 
     const bill={id:billId,no:billNo,type:"sale",customerId,customerName,

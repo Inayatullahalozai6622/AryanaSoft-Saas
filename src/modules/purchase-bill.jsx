@@ -8,6 +8,7 @@ import { normPartyName } from "./customers.jsx";
 import { navPreset } from "./dashboard.jsx";
 import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { DB, byStamp, dbTxn } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { AMT_MAX, PName, fmtAmt, fmtDate, round2 } from "./format-utils.jsx";
 import { lastPurchaseRate, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { findItemByCode, logPriceChange } from "./inventory-ui.jsx";
@@ -331,10 +332,21 @@ export function PurchaseBillModule({navigate}){
     return ()=>clearTimeout(t);
   },[cart,supSearch,discType,discVal,cashAmt,bankSplits,comments,supInvNo]);
 
-  const submitBill=()=>{
+  const quickRef=useRef(null);   // a supplier typed into the bill is created by the SERVER first; the bill then uses the id the server gave
+  const submitBill=async()=>{
     if(subRef.current) return; subRef.current=true;
     let done=false;
-    try{ done=dbTxn(()=>submitBillCore())===true; }
+    try{
+      let r=dbTxn(()=>submitBillCore());
+      if(r==="NEED_PARTY"){
+        const q=await runCommand("party_save",{p_kind:"supplier",p_party:{name:supSearch.trim(),phone:supPhoneRef.current,address:supAddressRef.current,status:"active",profileType:"supplier"}});
+        if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+        quickRef.current={key:supSearch.trim()+"|"+supPhoneRef.current,party:q.data.party};
+        r=dbTxn(()=>submitBillCore());
+      }
+      done=r===true;
+      if(done) quickRef.current=null;
+    }
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
     finally { setTimeout(()=>{ subRef.current=false; },done?400:0); }
   };
@@ -380,12 +392,9 @@ export function PurchaseBillModule({navigate}){
     // Supplier
     let supplierId="walk-in", supplierName=supSearch.trim();
     if(isNewSup&&supSearch.trim()){
-      const ns={id:genId(),name:supSearch.trim(),
-        phone:supPhoneRef.current,address:supAddressRef.current,
-        status:"active",profileType:"supplier",
-        openingBalance:0,createdAt:new Date().toISOString()};
-      const sups=DB.get("suppliers")||[]; sups.push(ns); DB.set("suppliers",sups);
-      supplierId=ns.id; supplierName=ns.name;
+      // New supplier: the server creates it (and checks name / phone duplicates, permission) before the bill is saved
+      if(!quickRef.current||quickRef.current.key!==supSearch.trim()+"|"+supPhoneRef.current) return "NEED_PARTY";
+      supplierId=quickRef.current.party.id; supplierName=quickRef.current.party.name;
     } else if(selSup){
       supplierId=selSup.id; supplierName=selSup.name;
     }
