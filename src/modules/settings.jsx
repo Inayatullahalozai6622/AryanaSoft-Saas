@@ -13,6 +13,7 @@ import { DASH_OPT_DEFAULTS, DASH_PERIODS, getLastBackup, setLastBackup } from ".
 import { DASTI_OPT_DEFAULTS } from "./dasti.jsx";
 import { genId, todayS } from "./dates-entries.jsx";
 import { DB, DB_KEY, dbSnapshotInfo, storageUsage } from "./db.jsx";
+import { saveCompanyOptions } from "../lib/companySettings.ts";
 import { EXP_OPT_DEFAULTS } from "./expenses.jsx";
 import { REP_OPT_DEFAULTS } from "./financial-reports.jsx";
 import { fmtDate } from "./format-utils.jsx";
@@ -373,7 +374,16 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
   const [base,setBase]       = useState(()=>JSON.stringify(DB.getObj("company")));
   const patch = (obj)=>setCompany(p=>({...p,...obj}));
   const patchNum = (obj)=>setCompany(p=>({...p,numbering:{...p.numbering,...obj}}));
-  const save = ()=>{ DB.setObj("company",{...company,displaySize:(DB.getObj("company")||{}).displaySize}); setBase(JSON.stringify(company)); setSaved(true); setTimeout(()=>setSaved(false),2000); try{ window.dispatchEvent(new Event("as-settings-saved")); }catch(e){ /* optional */ } };
+  const [savingOpts,setSavingOpts] = useState(false);
+  // the server saves first; "Saved" appears only after the server accepted it. If it refuses, nothing changes and the reason is shown.
+  const save = async ()=>{
+    if(savingOpts) return; setSavingOpts(true);
+    const r = await saveCompanyOptions({...company,displaySize:(DB.getObj("company")||{}).displaySize});
+    setSavingOpts(false);
+    if(!r.ok){ showNotice({title:"Options not saved",msg:r.error}); return; }
+    const c=DB.getObj("company"); setCompany(c); setBase(JSON.stringify(c));
+    setSaved(true); setTimeout(()=>setSaved(false),2000); try{ window.dispatchEvent(new Event("as-settings-saved")); }catch(e){ /* optional */ }
+  };
   const dirty = JSON.stringify(company)!==base;
   useEffect(()=>{ if(onDirty) onDirty(dirty); },[dirty]); // report dirty state to the parent popup
   const discard = ()=>{ const c=DB.getObj("company"); setCompany(c); setBase(JSON.stringify(c)); };
@@ -1453,7 +1463,7 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
 
         {/* ── SECURITY ── */}
         {vis("costing") && <CostingSettings onBackup={doExport} fyMonth={company.fyStartMonth||1}
-          onFyMonth={m=>{ patch({fyStartMonth:m}); DB.setObj("company",{...DB.getObj("company"),fyStartMonth:m}); }}/>}
+          onFyMonth={async m=>{ const r=await saveCompanyOptions({...DB.getObj("company"),fyStartMonth:m}); if(!r.ok){ showNotice({title:"Not saved",msg:r.error}); return; } patch({fyStartMonth:m}); }}/>}
 
         {vis("security") && (
           <div style={gridWrap}>
@@ -1605,7 +1615,7 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
           <div style={{fontSize:13,fontWeight:600,color:dirty?C.amber[700]:C.green[700]}}>{dirty?"You have unsaved changes":"Saved"}</div>
           <div style={{display:"flex",gap:8}}>
             {dirty&&<button type="button" data-pt="set-discard" onClick={discard} style={{height:34,padding:"0 16px",borderRadius:6,cursor:"pointer",border:`1px solid ${C.slate[200]}`,background:"#fff",color:"var(--as-text-2)",fontSize:13,fontWeight:600}}>Discard</button>}
-            {dirty&&<button type="button" data-pt="set-save" onClick={save} style={{height:34,padding:"0 16px",borderRadius:6,cursor:"pointer",border:"none",background:C.indigo[600],color:"#fff",fontSize:13,fontWeight:600}}>Save Changes</button>}
+            {dirty&&<button type="button" data-pt="set-save" onClick={save} disabled={savingOpts} style={{height:34,padding:"0 16px",borderRadius:6,cursor:"pointer",border:"none",background:C.indigo[600],color:"#fff",fontSize:13,fontWeight:600}}>{savingOpts?"Saving...":"Save Changes"}</button>}
             {embed&&!dirty&&<Btn onClick={onEmbedClose} variant="ghost" size="md">Close</Btn>}
           </div>
         </div>)}
