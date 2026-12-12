@@ -11,15 +11,15 @@ $Q -c "update companies set status='active', trial_ends=null, features='{}' wher
 $Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 
 # 1 create + load
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"Ali\"},\"base\":null}]'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"testlist\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"Ali\"},\"base\":null}]'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
 [[ "$R" == "1" ]] && pass "new record saved with revision 1" || fail "create: $R"
-R=$($Q -c "$(u) select cloud_load('$CO')->'colls'->'customers'->'docs'->0->'data'->>'name'" | tail -1)
+R=$($Q -c "$(u) select cloud_load('$CO')->'colls'->'testlist'->'docs'->0->'data'->>'name'" | tail -1)
 [[ "$R" == "Ali" ]] && pass "load returns the record" || fail "load: $R"
 # 2 update with correct base
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"Ali K\"},\"base\":1}]'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"testlist\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"Ali K\"},\"base\":1}]'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
 [[ "$R" == "2" ]] && pass "update with right base works" || fail "update: $R"
 # 3 stale base -> conflict, nothing saved
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"STALE\"},\"base\":1},{\"coll\":\"customers\",\"id\":\"c2\",\"op\":\"put\",\"data\":{\"id\":\"c2\",\"name\":\"X\"},\"base\":null}]'::jsonb)" 2>&1 | err)
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"testlist\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"STALE\"},\"base\":1},{\"coll\":\"testlist\",\"id\":\"c2\",\"op\":\"put\",\"data\":{\"id\":\"c2\",\"name\":\"X\"},\"base\":null}]'::jsonb)" 2>&1 | err)
 [[ "$R" == *CONFLICT* ]] && pass "stale save refused (CONFLICT)" || fail "conflict: $R"
 N=$($Q -c "select count(*) from cloud_docs where company_id='$CO' and id='c2'"); [[ "$N" == "0" ]] && pass "conflict batch saved nothing (all or nothing)" || fail "partial save $N"
 # 4 numbering: two bills with same number -> second renumbered
@@ -36,11 +36,11 @@ R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"bills\",\"id\":\"
 [[ "$R" == "PUR-0001" ]] && pass "purchase has its own counter and prefix (PUR-0001), separate from sale numbers" || fail "purchase line: $R"
 # 5 retry same batch not applied twice
 BID=$(b)
-$Q -c "$(u) select cloud_commit('$CO','$BID','[{\"coll\":\"customers\",\"id\":\"c9\",\"op\":\"put\",\"data\":{\"id\":\"c9\"},\"base\":null}]'::jsonb)" >/dev/null 2>&1
-R=$($Q -c "$(u) select cloud_commit('$CO','$BID','[{\"coll\":\"customers\",\"id\":\"c9\",\"op\":\"put\",\"data\":{\"id\":\"c9\"},\"base\":null}]'::jsonb)->>'duplicate'" 2>&1 | err)
+$Q -c "$(u) select cloud_commit('$CO','$BID','[{\"coll\":\"testlist\",\"id\":\"c9\",\"op\":\"put\",\"data\":{\"id\":\"c9\"},\"base\":null}]'::jsonb)" >/dev/null 2>&1
+R=$($Q -c "$(u) select cloud_commit('$CO','$BID','[{\"coll\":\"testlist\",\"id\":\"c9\",\"op\":\"put\",\"data\":{\"id\":\"c9\"},\"base\":null}]'::jsonb)->>'duplicate'" 2>&1 | err)
 [[ "$R" == "true" ]] && pass "retry of the same batch is harmless" || fail "dup batch: $R"
 # 6 delete + changes feed
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\":\"c9\",\"op\":\"del\",\"base\":1}]'::jsonb)->'results'->0->>'deleted'" 2>&1 | err)
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"testlist\",\"id\":\"c9\",\"op\":\"del\",\"base\":1}]'::jsonb)->'results'->0->>'deleted'" 2>&1 | err)
 [[ "$R" == "true" ]] && pass "delete works" || fail "del: $R"
 R=$($Q -c "$(u) select count(*) from jsonb_array_elements(cloud_changes('$CO',0)->'rows') r where r->>'id'='c9' and (r->>'deleted')::boolean" | tail -1)
 [[ "$R" == "1" ]] && pass "changes feed carries deletions" || fail "feed: $R"
@@ -53,8 +53,8 @@ R=$($Q -c "set request.jwt.claim.sub='77777777-7777-7777-7777-777777777777'; sel
 R=$($Q -c "set request.jwt.claim.sub='77777777-7777-7777-7777-777777777777'; select cloud_commit('$CO','$(b)','[]'::jsonb)" 2>&1 | err)
 [[ "$R" == *NOT_ALLOWED* ]] && pass "non-member cannot save" || fail "stranger save: $R"
 # 9 module off blocks
-$Q -c "update companies set features='{\"customers\":false}' where id='$CO'" >/dev/null
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\":\"c5\",\"op\":\"put\",\"data\":{\"id\":\"c5\"},\"base\":null}]'::jsonb)" 2>&1 | err)
+$Q -c "update companies set features='{\"expenses\":false}' where id='$CO'" >/dev/null
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"expenses\",\"id\":\"c5\",\"op\":\"put\",\"data\":{\"id\":\"c5\"},\"base\":null}]'::jsonb)" 2>&1 | err)
 [[ "$R" == *NOT_ALLOWED* ]] && pass "switched-off module refused by server" || fail "feature: $R"
 $Q -c "update companies set features='{}' where id='$CO'" >/dev/null
 # 10 suspended

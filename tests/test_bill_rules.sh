@@ -50,5 +50,5 @@ PAST=$(( $(date +%s) * 1000 - 600000 ))
 expect_ok "reopen time runs out" '[{"coll":"day_reopen","id":"__blob__","op":"put","base":1,"data":{"'$TODAY'":'$PAST'}}]'
 expect_no "editing is refused again after the reopen time ends" "$(BASE=2 bill s1 sale $TODAY 4 50 200 10 190)" "closed day"
 # other collections are untouched
-expect_ok "customers are not affected by bill rules" '[{"coll":"customers","id":"c1","op":"put","base":null,"data":{"id":"c1","name":"Ali"}}]'
+expect_ok "other lists are not affected by bill rules" '[{"coll":"testlist","id":"c1","op":"put","base":null,"data":{"id":"c1","name":"Ali"}}]'
 exit $F

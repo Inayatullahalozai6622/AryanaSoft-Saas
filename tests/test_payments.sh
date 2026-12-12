@@ -20,8 +20,8 @@ cpay(){ echo "{\"id\":\"$1\",\"refNo\":\"$2\",\"customerId\":\"c1\",\"mode\":\"$
 spay(){ echo "{\"id\":\"$1\",\"refNo\":\"$2\",\"supplierId\":\"s1\",\"mode\":\"$3\",\"method\":\"$4\",\"amount\":$5,\"grossAmount\":$5,\"deduction\":$6,\"date\":\"${DATE:-$TODAY}\"$7}"; }
 
 # parties and one bank exist (checked only when the lists are stored one record per row)
-ok "customer saved" "$(put customers c1 '{"id":"c1","name":"Ali"}')"
-ok "supplier saved" "$(put suppliers s1 '{"id":"s1","name":"Bashir"}')"
+# customers and suppliers are saved by the server commands (tested in test_parties.sh): here they are simply put in place
+$Q -c "insert into cloud_docs(company_id,coll,id,data,rev,chg) values ('$CO','customers','c1','{\"id\":\"c1\",\"name\":\"Ali\"}',1,900001),('$CO','suppliers','s1','{\"id\":\"s1\",\"name\":\"Bashir\"}',1,900002) on conflict do nothing" >/dev/null
 ok "bank saved" "$(put banks bk1 '{"id":"bk1","name":"HBL","balance":0}')"
 
 # ---------- customer payments ----------
