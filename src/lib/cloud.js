@@ -2,6 +2,7 @@
 // Server hi asal malik hai: login, company, staff list sab yahin se aati hai; browser sirf cache rakhta hai.
 import { supabase } from "./supabase.js";
 import { startSync, stopSync } from "./sync.ts";
+import { initCompanySettings } from "./companySettings.ts";
 import { dbLoad, dbSave, dbUseCompany } from "../modules/db.jsx";
 import { makeAuth } from "../modules/locks.jsx";
 import { setCurrentUser } from "../modules/permissions.jsx";
@@ -64,12 +65,14 @@ export function hydrate(ctx, pw) {
   const d = dbLoad();
   const prevAuth = d.auth && d.auth.cloud && d.auth.hash ? d.auth : null;
   const prevH = {}; (d.staff_users || []).forEach(u => { prevH[u.id] = u; });   // purane local khane (phone, salary, PIN...) bhi bache rahein
-  d.company = { ...(c.settings || {}), name: c.name, currency: c.currency || (c.settings && c.settings.currency) || "Rs.", fyStartMonth: c.fy_start_month || 1, code: c.code, features: c.features || {}, cloud: true };
+  // the server wins; options this device already had and the server never saw are kept, then sent once by the owner (see companySettings.ts)
+  d.company = { ...(d.company && typeof d.company === "object" ? d.company : {}), ...(c.settings || {}), name: c.name, currency: c.currency || (c.settings && c.settings.currency) || "Rs.", fyStartMonth: c.fy_start_month || 1, code: c.code, features: c.features || {}, cloud: true };
   d.auth = (me.role === "owner" && pw) ? { ...makeAuth("cloud", pw), cloud: true } : (prevAuth || { v: 2, userKey: "cloud", cloud: true });
   d.staff_users = (ctx.staff || []).filter(s => s.role !== "owner").map(s => ({
     ...(prevH[s.id] || {}), id: s.id, name: s.name, username: s.username, userKey: s.username, role: s.role, perms: s.perms || {}, status: s.status, cloud: true, ...((s.id === me.id && pw) ? (({ v, salt, hash }) => ({ v, salt, hash }))(makeAuth(s.username, pw)) : {}) }));
   dbSave();
   setCurrentUser(me.role === "owner" ? null : me.id);
+  initCompanySettings(c.id, me.role === "owner", { settings: c.settings || {}, name: c.name, currency: d.company.currency, fy_start_month: d.company.fyStartMonth });
 }
 
 async function finishLogin(pw) {

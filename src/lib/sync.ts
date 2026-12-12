@@ -2,6 +2,7 @@
 // The software keeps working on a fast local copy (exactly as before). This file watches every save, works out which
 // records changed, and sends them to the server in one all-or-nothing step. It also pulls other users' changes.
 import { supabase } from "./supabase.js";
+import { stopCompanySettings } from "./companySettings.ts";
 import { staffShadowReset } from "../modules/permissions.jsx";
 import { dbLoad, dbSave, dbSetSaveHook, dbSetCloudMode, CLOUD_LOCAL_KEYS } from "../modules/db.jsx";
 
@@ -257,6 +258,7 @@ const onVisible = () => { if (!document.hidden) void pullNow(); };
 const onUnload = (e: BeforeUnloadEvent) => { if (hasUnsaved()) { e.preventDefault(); e.returnValue = ""; } };
 
 export function stopSync() {
+  stopCompanySettings();
   stopped = true; ready = false; dbSetCloudMode(false); clearTimeout(flushTimer); clearInterval(pollTimer); dbSetSaveHook(null as unknown as () => void);
   try { window.removeEventListener("online", onOnline); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("beforeunload", onUnload); } catch { /* ignore */ }
 }
