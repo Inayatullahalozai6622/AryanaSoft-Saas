@@ -35,6 +35,7 @@ const notice = (title: string, msg: string) => emit("as-notice", { title, msg })
 let lastGate = { state: "idle", msg: "" };
 const gate = (st: "idle" | "saving" | "neterr" | "rejected", msg?: string) => { lastGate = { state: st, msg: msg || "" }; emit("as-save-gate", lastGate); };
 export const currentGate = () => lastGate;
+export const syncCompanyId = () => company;
 export const closeGate = () => gate("idle");
 
 // ---------- stable hash (same record => same hash, whatever the key order) ----------
