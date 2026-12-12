@@ -8,7 +8,7 @@ F=0; pass(){ echo "PASS  $1"; }; fail(){ echo "FAIL  $1"; F=1; }
 err(){ grep -E "ERROR|^[0-9]+$" | head -1; }
 b(){ cat /proc/sys/kernel/random/uuid; }
 $Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms='{}' where user_id='$S'" >/dev/null
-$Q -c "delete from cloud_docs where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
+$Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 TODAY=$($Q -c "select company_today('$CO')")
 run(){ $Q -c "set request.jwt.claim.sub='${AS:-$OWNER}'; select cloud_commit('$CO','$(b)','$1'::jsonb)->'results'->0->>'rev'" 2>&1 | err; }
 ok(){ R=$(run "$2"); [[ "$R" =~ ^[0-9]+$ ]] && pass "$1" || fail "$1 -> $R"; }
@@ -46,7 +46,7 @@ ok "valid back-dated statement date" "$(put customer_payments p6 "$(cpay p6 PAY-
 # numbering: same refNo used twice -> second one is renumbered
 $Q -c "set request.jwt.claim.sub='$OWNER'; select cloud_commit('$CO','$(b)','$(put customer_payments p7 "$(cpay p7 PAY-0001 receive cash 10 0)")'::jsonb)" >/dev/null 2>&1
 R="refNo=$($Q -c "select data->>'refNo' from cloud_docs where company_id='$CO' and id='p7'")"
-[[ "$R" == "refNo=PAY-0007" ]] && pass "duplicate refNo is renumbered (PAY-0007)" || fail "renumber: $R"
+[[ "$R" == "refNo=PAY-0006" ]] && pass "a new payment always gets the next number of the counter (PAY-0006, no gaps)" || fail "renumber: $R"
 
 # ---------- supplier payments ----------
 ok "valid supplier cash payment" "$(put supplier_payments q1 "$(spay q1 SPY-0001 send cash 600 0)")"
@@ -63,12 +63,12 @@ no "unknown supplier is refused" "$(put supplier_payments q5 "$(spay q5 SPY-0005
 VIA='[{"coll":"supplier_payments","id":"v1","op":"put","base":null,"data":'"$(spay v1 SPY-0010 send customer 150 0 ',"customerId":"c1"')"'},{"coll":"customer_payments","id":"v1c","op":"put","base":null,"data":'"$(cpay v1c SPY-0010 receive cash 150 0 ',"viaSupplier":true,"supplierPayId":"v1"')"'}]'
 ok "payment via customer (both records) is saved" "$VIA"
 R="refNo=$($Q -c "select data->>'refNo' from cloud_docs where company_id='$CO' and id='v1c'")"
-[[ "$R" == "refNo=SPY-0010" ]] && pass "the customer-side copy keeps the supplier payment number" || fail "via copy number: $R"
+[[ "$R" == "refNo=SPY-0005" ]] && pass "the customer-side copy takes the number the server gave the supplier payment (SPY-0005)" || fail "via copy number: $R"
 no "customer-side copy that is not linked is refused" "$(put customer_payments v2c "$(cpay v2c SPY-0011 receive cash 5 0 ',"viaSupplier":true')")" "not linked"
 no "deduction on the customer-side copy is refused" "$(put customer_payments v2c "$(cpay v2c SPY-0011 receive cash 5 3 ',"viaSupplier":true,"supplierPayId":"v1"')")" "RECEIVED"
 $Q -c "set request.jwt.claim.sub='$OWNER'; select cloud_commit('$CO','$(b)','$(put supplier_payments v3 "$(spay v3 SPY-0010 send cash 5 0)")'::jsonb)" >/dev/null 2>&1
 R="refNo=$($Q -c "select data->>'refNo' from cloud_docs where company_id='$CO' and id='v3'")"
-[[ "$R" == "refNo=SPY-0011" ]] && pass "a clashing supplier number is renumbered past the highest (SPY-0011)" || fail "supplier renumber: $R"
+[[ "$R" == "refNo=SPY-0006" ]] && pass "the next supplier payment gets the next number (SPY-0006)" || fail "supplier renumber: $R"
 
 # ---------- cancel = remove from list + put in cancelled list (a reason is needed) ----------
 CAN='[{"coll":"customer_payments","id":"p4","op":"del","base":1},{"coll":"cancelled_payments","id":"p4","op":"put","base":null,"data":'"$(cpay p4 PAY-0004 send cash 100 0 ',"kind":"customer","cancelled":true,"cancelReason":"wrong party"')"'}]'

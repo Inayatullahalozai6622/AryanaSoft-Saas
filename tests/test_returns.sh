@@ -8,7 +8,7 @@ F=0; pass(){ echo "PASS  $1"; }; fail(){ echo "FAIL  $1"; F=1; }
 err(){ grep -E "ERROR|^[0-9]+$" | head -1; }
 b(){ cat /proc/sys/kernel/random/uuid; }
 $Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms='{}' where user_id='$S'" >/dev/null
-$Q -c "delete from cloud_docs where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
+$Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 TODAY=$($Q -c "select company_today('$CO')")
 run(){ $Q -c "set request.jwt.claim.sub='${AS:-$OWNER}'; select cloud_commit('$CO','$(b)','$1'::jsonb)->'results'->0->>'rev'" 2>&1 | err; }
 ok(){ R=$(run "$2"); [[ "$R" =~ ^[0-9]+$ ]] && pass "$1" || fail "$1 -> $R"; }

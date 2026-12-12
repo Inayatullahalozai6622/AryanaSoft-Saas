@@ -8,7 +8,7 @@ err(){ grep -v -e '^CONTEXT' -e '^SET$' | tail -1; }
 u(){ echo "set request.jwt.claim.sub='$OWNER'; "; }
 b(){ cat /proc/sys/kernel/random/uuid; }
 $Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'" >/dev/null
-$Q -c "delete from cloud_docs where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
+$Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 
 # 1 create + load
 R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"customers\",\"id\":\"c1\",\"op\":\"put\",\"data\":{\"id\":\"c1\",\"name\":\"Ali\"},\"base\":null}]'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
@@ -32,8 +32,8 @@ R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','$(mk b2)'::jsonb)->'renumbered
 R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','$(mk b3)'::jsonb)->'renumbered'->0->>'no'" 2>&1 | err)
 [[ "$R" == "INV-0003" ]] && pass "third duplicate gets INV-0003" || fail "renum3: $R"
 # purchase has its own line
-R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"bills\",\"id\":\"p1\",\"op\":\"put\",\"data\":{\"id\":\"p1\",\"type\":\"purchase\",\"no\":\"INV-0001\",$BD},\"base\":null}]'::jsonb)->'renumbered'" 2>&1 | err)
-[[ "$R" == "[]" ]] && pass "purchase numbers are separate from sale numbers" || fail "purchase line: $R"
+R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[{\"coll\":\"bills\",\"id\":\"p1\",\"op\":\"put\",\"data\":{\"id\":\"p1\",\"type\":\"purchase\",\"no\":\"INV-0001\",$BD},\"base\":null}]'::jsonb)->'renumbered'->0->>'no'" 2>&1 | err)
+[[ "$R" == "PUR-0001" ]] && pass "purchase has its own counter and prefix (PUR-0001), separate from sale numbers" || fail "purchase line: $R"
 # 5 retry same batch not applied twice
 BID=$(b)
 $Q -c "$(u) select cloud_commit('$CO','$BID','[{\"coll\":\"customers\",\"id\":\"c9\",\"op\":\"put\",\"data\":{\"id\":\"c9\"},\"base\":null}]'::jsonb)" >/dev/null 2>&1
@@ -79,7 +79,7 @@ R=$($Q -c "set role anon; select cloud_load('$CO')" 2>&1 | err); [[ "$R" == *"pe
 R=$($Q -c "$(u) set role authenticated; insert into cloud_docs(company_id,coll,id,data,chg) values ('$CO','x','y','{}',1)" 2>&1 | err)
 [[ "$R" == *"permission denied"* || "$R" == *"row-level"* ]] && pass "direct table insert blocked" || fail "direct insert: $R"
 # 12 concurrency: 30 parallel saves of the same number -> all distinct
-$Q -c "delete from cloud_docs where company_id='$CO' and coll='bills'" >/dev/null
+$Q -c "delete from cloud_docs where company_id='$CO' and coll='bills'; delete from doc_counters where company_id='$CO' and key in ('sale','purchase')" >/dev/null
 for i in $(seq 1 30); do ( $Q -c "$(u) select cloud_commit('$CO','$(b)','$(mk par$i)'::jsonb)" >/dev/null 2>&1 ) & done; wait
 R=$($Q -c "select count(*)||'/'||count(distinct data->>'no') from cloud_docs where company_id='$CO' and coll='bills' and not deleted")
 [[ "$R" == "30/30" ]] && pass "30 users at once: 30 bills, 30 different numbers" || fail "parallel: $R"

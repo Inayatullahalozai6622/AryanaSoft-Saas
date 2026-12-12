@@ -8,7 +8,7 @@ err(){ grep -E "ERROR|^[0-9]+$" | head -1; }
 u(){ echo "set request.jwt.claim.sub='$OWNER'; "; }
 b(){ cat /proc/sys/kernel/random/uuid; }
 $Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'" >/dev/null
-$Q -c "delete from cloud_docs where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
+$Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 TODAY=$($Q -c "select company_today('$CO')")
 bill(){ # id type date qty rate sub disc net [extra]
   local ex=""; [[ -n "$9" ]] && ex=",\"extraCharges\":$9"
