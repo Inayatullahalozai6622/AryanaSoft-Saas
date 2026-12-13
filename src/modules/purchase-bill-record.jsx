@@ -8,6 +8,7 @@ import { cancelDayMsg } from "./customer-payment.jsx";
 import { BillDetailPage } from "./customer-soa.jsx";
 import { SoaDate, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, dbTxn, modeOf, pickCols, useColSet } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { AMT_MAX, DateTimeCell, PName, fmtAmt, fmtDateTime, partyLabel, round2 } from "./format-utils.jsx";
 import { costLockMsg, costTxBegin, costTxEnd, fifoEnsureAllocations, fifoLotUsage, lastPurchaseRate, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { PagerBar, logPriceChange, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
@@ -461,14 +462,8 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     const allMoves=DB.get("stock_movements")||[];
     DB.set("stock_movements",allMoves.filter(m=>m.sourceId!==bill.id));
 
-    // Sale Price from the edited cart — cost basis is handled by recomputeItemCost() below
-    const invNow=DB.get("inventory")||[];
-    cart.forEach(r=>{
-      const i=invNow.findIndex(x=>x.id===r.itemId);
-      if(i!==-1 && parseFloat(r.rp)>0) staffAllowInvFields(invNow[i].id,{salePrice:parseFloat(r.rp)});
-      if(i!==-1 && parseFloat(r.rp)>0){const oldSP=invNow[i].salePrice;invNow[i].rate=parseFloat(r.rp);invNow[i].salePrice=parseFloat(r.rp);logPriceChange(invNow[i].id,oldSP,parseFloat(r.rp),"Purchase Bill edit",bill.no);}
-    });
-    DB.set("inventory",invNow);
+    // Sale Price from the edited cart: the server updates it (and the price history) once the edit is accepted — cost basis is handled by recomputeItemCost() below
+    const priceUpdates=cart.filter(r=>r.itemId&&parseFloat(r.rp)>0).map(r=>({id:r.itemId,salePrice:parseFloat(r.rp)}));
 
     cart.forEach(r=>{
       stockMovement({itemId:r.itemId,type:"in",qty:qtyNum(r.qty),
@@ -532,7 +527,10 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     // exist for this item.
     { const ids=[...new Set([...cart.map(r=>r.itemId),...oldItemIds])]; ids.forEach(id=>recomputeItemCost(id));
       const cm=costTxEnd(__tx,ids); if(cm){ setErrMsg(cm); return; } }
-    afterSave(()=>{ playConfirmSound(); onSaved(); });
+    afterSave(()=>{
+      if(priceUpdates.length) runCommand("item_update_prices",{p_updates:priceUpdates,p_source:"Purchase Bill edit",p_source_no:bill.no}).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } });
+      playConfirmSound(); onSaved();
+    });
   };
 
   const inp=(x={})=>({height:28,border:`1px solid ${C.slate[200]}`,borderRadius:6,

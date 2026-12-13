@@ -6,6 +6,7 @@ import { BillDetailPage } from "./customer-soa.jsx";
 import { navPreset, rangeFromFor, setNavPreset } from "./dashboard.jsx";
 import { genId, isoToLocalDate, todayS } from "./dates-entries.jsx";
 import { ColsMenu, DB, dbBatch, dbTxn, hidePos, useColSet } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";
 import { AUDIT_REASONS, ITEM_LISTS, ListSelect, canEditOpening, fifoAllocCost, fifoItemWorth, fifoNum, fifoPlan, fifoState, invMeta, itemHistory, masterAdd, masterNames, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
@@ -29,19 +30,14 @@ function ListManagerModal({onClose,onChanged}){
     return (DB.get(L.key)||[]).map(x=>({...x,count:items.filter(i=>normItemName(i[L.field])===normItemName(x.name)).length}))
       .sort((a,b)=>a.name.localeCompare(b.name)); })();
   const done=()=>{ setTick(t=>t+1); onChanged&&onChanged(); };
-  const add=()=>{ const r=masterAdd(kind,txt); if(r.ok){ setTxt(""); setMsg(""); done(); } else setMsg(r.error); };
-  // all-or-nothing: the list and the items that use the old name are renamed together or not at all
-  const rename=()=>{ try{ dbTxn(()=>renameRaw()); }catch(err){ setMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const renameRaw=()=>{
+  const add=async()=>{ const r=await masterAdd(kind,txt); if(r.ok){ setTxt(""); setMsg(""); done(); } else setMsg(r.error); };
+  // the server renames the entry and every item that uses it, together or not at all
+  const rename=async()=>{
     const v=String(edit.name||"").trim().replace(/\s+/g," "); if(!v){ setMsg("Name cannot be empty."); return; }
-    const list=DB.get(L.key)||[];
-    if(list.some(x=>x.id!==edit.id&&normItemName(x.name)===normItemName(v))){ setMsg(`"${v}" already exists.`); return; }
-    const old=list.find(x=>x.id===edit.id); if(!old){ setEdit(null); return; }
-    const oldN=old.name; old.name=v; DB.set(L.key,list);
-    const inv=DB.get("inventory")||[]; inv.forEach(i=>{ if(normItemName(i[L.field])===normItemName(oldN)) i[L.field]=v; }); DB.set("inventory",inv);
+    const r=await runCommand("item_list_save",{p_kind:kind,p_name:v,p_id:edit.id}); if(!r.ok){ setMsg(r.error); return; }
     setEdit(null); setMsg(""); done();
   };
-  const del=row=>{ DB.set(L.key,(DB.get(L.key)||[]).filter(x=>x.id!==row.id)); setDelId(null); done(); };
+  const del=async row=>{ const r=await runCommand("item_list_delete",{p_kind:kind,p_id:row.id}); setDelId(null); if(!r.ok){ setMsg(r.error); return; } done(); };
   return (
     <Modal title="Categories & Brands" onClose={onClose} width={560}>
       <div key={tick}>
@@ -84,15 +80,13 @@ function ListManagerModal({onClose,onChanged}){
 // Delete an item only when it has no history; otherwise offer Inactive (history and stock value stay)
 function ItemDeleteModal({item,onClose,onDone}){
   const h=itemHistory(item.id);
-  const makeInactive=()=>{ const inv=DB.get("inventory")||[]; const i=inv.findIndex(x=>x.id===item.id); if(i!==-1){ inv[i]={...inv[i],status:"inactive"}; DB.set("inventory",inv); } onDone(); };
-  const doDelete=()=>{
-    const fresh=itemHistory(item.id); if(fresh.total>0){ onDone(); return; }
-    DB.set("inventory",(DB.get("inventory")||[]).filter(x=>x.id!==item.id));
-    DB.set("stock_movements",(DB.get("stock_movements")||[]).filter(m=>m.itemId!==item.id));
-    onDone();
-  };
+  // the server decides: an item with transactions can only be made inactive; an unused item is deleted with its opening-stock entry
+  const [busy,setBusy]=useState(false); const [msg,setMsg]=useState("");
+  const makeInactive=async()=>{ if(busy) return; setBusy(true); const r=await runCommand("item_deactivate",{p_id:item.id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
+  const doDelete=async()=>{ if(busy) return; setBusy(true); const r=await runCommand("item_delete",{p_id:item.id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
   return (
     <Modal title={h.total>0?"Item has history":"Delete item"} onClose={onClose} width={460}>
+      {msg && <div style={{color:"#dc2626",fontSize:12.5,marginBottom:10}}>{msg}</div>}
       {h.total>0 ? (<>
         <div style={{fontSize:13,color:"var(--as-text)",lineHeight:1.6,marginBottom:10}}>
           <strong>{item.name}</strong> cannot be deleted because it is used in:
@@ -103,7 +97,7 @@ function ItemDeleteModal({item,onClose,onDone}){
         <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:16}}>You can mark it Inactive instead. It disappears from bills and pickers, while its history and stock value stay in the reports.</div>
         <div style={{display:"flex",justifyContent:"flex-end",gap:8}}>
           <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-          {item.status!=="inactive" && <Btn variant="amber" onClick={makeInactive}>Make Inactive</Btn>}
+          {item.status!=="inactive" && <Btn variant="amber" onClick={makeInactive}>{busy?"Saving...":"Make Inactive"}</Btn>}
         </div>
       </>) : (<>
         <div style={{fontSize:13,color:"var(--as-text)",lineHeight:1.6,marginBottom:10}}>
@@ -111,7 +105,7 @@ function ItemDeleteModal({item,onClose,onDone}){
         </div>
         <div style={{display:"flex",justifyContent:"flex-end",gap:8}}>
           <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-          <Btn variant="danger" onClick={doDelete}>Delete Item</Btn>
+          <Btn variant="danger" onClick={doDelete}>{busy?"Saving...":"Delete Item"}</Btn>
         </div>
       </>)}
     </Modal>);
@@ -768,92 +762,23 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
   const sal = parseFloat(salPrice)||0;
   const margin = (pur>0 && sal>0) ? Math.round(((sal-pur)/sal)*100) : null;
 
-  const save = () => {
-    const name = nameRef.current.trim();
-    const code = codeRef.current.trim();
-    if (!name)                                    { setErr("Item name is required");     return; }
-    if (!purPrice||isNaN(parseFloat(purPrice)))   { setErr("Purchase price required");   return; }
-    if (!salPrice||isNaN(parseFloat(salPrice)))   { setErr("Sale price required");       return; }
-
-    const inv = DB.get("inventory");
-    const dupName = inv.find(i=>normItemName(i.name)===normItemName(name) && i.id!==editItem?.id);
-    if (dupName) { setErr(`This item name is already taken: ${dupName.name}`); return; }
-    if (canOpen && (parseFloat(openRef.current)||0)<0) { setErr("Opening stock cannot be negative"); return; }
-    if (canOpen && trackExp && (parseFloat(openRef.current)||0)>0 && !openExpRef.current) { setErr("Enter the expiry date of the opening stock"); return; }
-    if (isEdit && canOpen && (parseFloat(openRef.current)||0)>0 && !(pur>0)) { setErr("Enter the opening cost (Purchase Price)"); return; }
-    if (code) {
-      const dupCode = inv.find(i=>i.code?.trim().toLowerCase()===code.toLowerCase() && i.id!==editItem?.id);
-      if (dupCode) { setErr(`This code/barcode is already used by: ${dupCode.name}`); return; }
-    }
-    if (isEdit) {
-      const idx = inv.findIndex(i=>i.id===editItem.id);
-      if (idx!==-1) {
-        inv[idx] = {
-          ...inv[idx],
-          name,
-          code:          codeRef.current.trim(),
-          category:      category.trim(),
-          unit, status,
-          purchasePrice: editItem.purchasePrice, // locked — only changes via real Purchase Bill transactions
-          salePrice:     sal,
-          wholesalePrice: Math.max(0,parseFloat(wsPrice)||0),
-          specialPrice:   Math.max(0,parseFloat(spPrice)||0),
-          lowAlert:      parseFloat(alertRef.current)||0,
-          brand:         brand.trim(),
-          location:      locRef.current.trim(),
-          description:   descRef.current.trim(),
-          maxLevel:      parseFloat(maxRef.current)||0,
-          trackExpiry:   trackExp,
-          ...(canOpen ? {openingStock:Math.max(0,parseFloat(openRef.current)||0), openingCost:pur||0, openingExpiry:trackExp?openExpRef.current:"", purchasePrice:pur||inv[idx].purchasePrice} : {}),
-        };
-      }
-      DB.set("inventory", inv);
-      logPriceChange(editItem.id, editItem.salePrice, sal, "Item edit");
-      if (canOpen) {
-        // Rebuild the opening-stock entry from the corrected quantity, then recompute stock and cost
-        const oq=Math.max(0,parseFloat(openRef.current)||0);
-        const all=DB.get("stock_movements")||[]; const oldOpen=all.find(m=>m.itemId===editItem.id&&m.source==="opening");
-        DB.set("stock_movements",all.filter(m=>!(m.itemId===editItem.id&&m.source==="opening")));
-        if (oq>0) stockMovement({itemId:editItem.id,type:"in",qty:oq,source:"opening",sourceNo:"OPEN",note:"Opening Stock",
-          date:oldOpen?.date||todayS(),...(oldOpen?.createdAt?{createdAt:oldOpen.createdAt}:{})});
-        recomputeItemCost(editItem.id);
-      }
-    } else {
-      const openQty = parseFloat(openRef.current)||0;
-      const newItem = {
-        id: genId(),
-        name,
-        code:          codeRef.current.trim(),
-        category:      category.trim(),
-        unit, status,
-        purchasePrice: pur,
-        salePrice:     sal,
-        wholesalePrice: Math.max(0,parseFloat(wsPrice)||0),
-        specialPrice:   Math.max(0,parseFloat(spPrice)||0),
-        lowAlert:      parseFloat(alertRef.current)||0,
-        brand:         brand.trim(),
-        location:      locRef.current.trim(),
-        description:   descRef.current.trim(),
-        maxLevel:      parseFloat(maxRef.current)||0,
-        trackExpiry:   trackExp,
-        openingExpiry: trackExp ? openExpRef.current : "",
-        stock:         0, // always 0 — stockMovement adds
-        openingStock:  parseFloat(openRef.current)||0, // immutable — recomputeItemCost's seed, never touched again
-        openingCost:   pur,                             // immutable — recomputeItemCost's seed, never touched again
-        createdAt:     new Date().toISOString(),
-      };
-      inv.push(newItem);
-      DB.set("inventory", inv);
-      logPriceChange(newItem.id, null, sal, "Item created");
-      if (openQty>0) {
-        stockMovement({
-          itemId:newItem.id, type:"in", qty:openQty,
-          source:"opening", sourceNo:"OPEN",
-          note:"Opening Stock", date:todayS(),
-        });
-        recomputeItemCost(newItem.id);
-      }
-    }
+  // The server checks everything and saves (duplicate name / code, prices, opening stock and its cost, price history, category / brand lists, permission).
+  const [saving,setSaving] = useState(false);
+  const save = async () => {
+    if(saving) return;
+    const payload = {
+      ...(isEdit ? { id: editItem.id } : {}),
+      name: nameRef.current.trim(), code: codeRef.current.trim(), category: category.trim(), brand: brand.trim(), unit, status,
+      salePrice: parseFloat(salPrice), wholesalePrice: Math.max(0,parseFloat(wsPrice)||0), specialPrice: Math.max(0,parseFloat(spPrice)||0),
+      lowAlert: parseFloat(alertRef.current)||0, location: locRef.current.trim(), description: descRef.current.trim(),
+      maxLevel: parseFloat(maxRef.current)||0, trackExpiry: trackExp,
+      // purchase price and opening stock can be set when the item is added and corrected only until its first transaction (the server enforces it)
+      ...((!isEdit||canOpen) ? { purchasePrice: parseFloat(purPrice), openingStock: Math.max(0,parseFloat(openRef.current)||0), openingExpiry: trackExp ? openExpRef.current : "" } : {}),
+    };
+    setSaving(true); setErr("");
+    const r = await runCommand("item_save", { p_item: payload });
+    setSaving(false);
+    if (!r.ok) { setErr(r.error); return; }
     onSaved(); onClose();
   };
 
@@ -1035,7 +960,7 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
       <div style={{display:"flex", gap:8, justifyContent:"flex-end", marginTop:20,
         paddingTop:16,borderTop:`1px solid ${C.slate[100]}`}}>
         <Btn onClick={onClose} variant="ghost">Cancel</Btn>
-        <Btn onClick={save}>{isEdit?"Save Changes":"Save Item"}</Btn>
+        <Btn onClick={save}>{saving?"Saving...":(isEdit?"Save Changes":"Save Item")}</Btn>
       </div>
     </Modal>
   );

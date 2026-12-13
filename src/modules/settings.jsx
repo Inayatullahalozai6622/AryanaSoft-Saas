@@ -14,6 +14,7 @@ import { DASTI_OPT_DEFAULTS } from "./dasti.jsx";
 import { genId, todayS } from "./dates-entries.jsx";
 import { DB, DB_KEY, dbSnapshotInfo, storageUsage } from "./db.jsx";
 import { saveCompanyOptions } from "../lib/companySettings.ts";
+import { runCommand } from "../lib/serverCommands.ts";
 import { EXP_OPT_DEFAULTS } from "./expenses.jsx";
 import { REP_OPT_DEFAULTS } from "./financial-reports.jsx";
 import { fmtDate } from "./format-utils.jsx";
@@ -465,12 +466,11 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
     setRebuildAsk(false);
     setRebuildMsg(`✓ ${before.length} item${before.length===1?"":"s"} checked, ${changed} corrected.`);
   };
-  const applyDefaultAlert = ()=>{
-    const n = parseFloat(company.defaultLowAlert)||0; if(n<=0) return;
-    const inv = DB.get("inventory")||[]; let c=0;
-    inv.forEach(i=>{ if(!(i.lowAlert>0)){ i.lowAlert=n; c++; } });
-    DB.set("inventory",inv);
-    setAlertMsg(`✓ Low-stock alert set to ${n} on ${c} item${c===1?"":"s"} that had none.`);
+  // the server applies the SAVED default alert (Owner only)
+  const applyDefaultAlert = async ()=>{
+    const r = await runCommand("items_apply_default_alert",{});
+    if(!r.ok){ setAlertMsg(r.error); return; }
+    setAlertMsg(`✓ Low-stock alert set to ${r.data.alert} on ${r.data.updated} item${r.data.updated===1?"":"s"} that had none.`);
   };
   const [alertMsg,setAlertMsg] = useState("");
   const [importFile,setImportFile]       = useState(null);

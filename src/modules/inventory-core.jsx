@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { genId, isoToLocalDate, todayS } from "./dates-entries.jsx";
 import { DB, __set__dbCache, _dbCache, dbLoad, dbSave } from "./db.jsx";
+import { runCommand } from "../lib/serverCommands.ts";
 import { fmtDate } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
 
@@ -738,20 +739,17 @@ export const canEditOpening = item => itemHistory(item.id).total===0;
 export const ITEM_LISTS = {category:{key:"item_categories",field:"category",label:"Category"}, brand:{key:"item_brands",field:"brand",label:"Brand"}};
 
 export function masterNames(kind){
-  const L=ITEM_LISTS[kind]; const list=DB.get(L.key)||[]; let changed=false;
-  (DB.get("inventory")||[]).forEach(i=>{ const v=String(i[L.field]||"").trim();
-    if(v && !list.some(x=>normItemName(x.name)===normItemName(v))){ list.push({id:genId(),name:v}); changed=true; } });
-  if(changed) DB.set(L.key,list);
+  const L=ITEM_LISTS[kind]; const list=DB.get(L.key)||[];
   return list.map(x=>x.name).sort((a,b)=>a.localeCompare(b));
 }
 
-export function masterAdd(kind,name){
+// The server adds the name to the list (and says so if it already exists)
+export async function masterAdd(kind,name){
   const L=ITEM_LISTS[kind], v=String(name||"").trim().replace(/\s+/g," ");
   if(!v) return {ok:false,error:`Enter a ${L.label.toLowerCase()} name.`};
-  const list=DB.get(L.key)||[];
-  const dup=list.find(x=>normItemName(x.name)===normItemName(v));
-  if(dup) return {ok:false,error:`"${dup.name}" already exists.`,name:dup.name};
-  list.push({id:genId(),name:v}); DB.set(L.key,list); return {ok:true,name:v};
+  const r=await runCommand("item_list_save",{p_kind:kind,p_name:v});
+  if(!r.ok){ const m=/^"(.*)" already exists\.$/.exec(r.error); return m?{ok:false,error:r.error,name:m[1]}:{ok:false,error:r.error}; }
+  return {ok:true,name:r.data.entry.name};
 }
 
 
@@ -761,7 +759,7 @@ export function ListSelect({kind,value,onChange,style,onFocus,onBlur}){
   const [adding,setAdding]=useState(false);
   const [txt,setTxt]=useState(""); const [msg,setMsg]=useState("");
   const L=ITEM_LISTS[kind];
-  const add=()=>{ const r=masterAdd(kind,txt);
+  const add=async()=>{ const r=await masterAdd(kind,txt);
     if(r.ok||r.name){ setNames(masterNames(kind)); onChange(r.name); setAdding(false); setTxt(""); setMsg(""); }
     else setMsg(r.error); };
   if(adding) return (

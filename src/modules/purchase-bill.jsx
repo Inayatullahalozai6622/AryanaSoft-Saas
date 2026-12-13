@@ -333,19 +333,30 @@ export function PurchaseBillModule({navigate}){
   },[cart,supSearch,discType,discVal,cashAmt,bankSplits,comments,supInvNo]);
 
   const quickRef=useRef(null);   // a supplier typed into the bill is created by the SERVER first; the bill then uses the id the server gave
+  const quickItemsRef=useRef({});   // the same for a new ITEM typed into the bill, by row
+  const priceUpdatesRef=useRef([]);   // sale price / low alert changes of the existing items: sent to the server after the bill is accepted
   const submitBill=async()=>{
     if(subRef.current) return; subRef.current=true;
     let done=false;
     try{
       let r=dbTxn(()=>submitBillCore());
-      if(r==="NEED_PARTY"){
-        const q=await runCommand("party_save",{p_kind:"supplier",p_party:{name:supSearch.trim(),phone:supPhoneRef.current,address:supAddressRef.current,status:"active",profileType:"supplier"}});
-        if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
-        quickRef.current={key:supSearch.trim()+"|"+supPhoneRef.current,party:q.data.party};
+      for(let guard=0; guard<4 && (r==="NEED_PARTY"||r==="NEED_ITEMS"); guard++){
+        if(r==="NEED_PARTY"){
+          const q=await runCommand("party_save",{p_kind:"supplier",p_party:{name:supSearch.trim(),phone:supPhoneRef.current,address:supAddressRef.current,status:"active",profileType:"supplier"}});
+          if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+          quickRef.current={key:supSearch.trim()+"|"+supPhoneRef.current,party:q.data.party};
+        } else {
+          for(const row of cart.filter(x=>x.isNew&&!quickItemsRef.current[x.rowId])){
+            const pp=parseFloat(row.pp)||0, rp=parseFloat(row.rp)||0, ls=parseInt(row.ls)||0;
+            const q=await runCommand("item_save",{p_item:{name:row.name,purchasePrice:pp,salePrice:rp||pp,lowAlert:ls,trackExpiry:!!row.expiry,source:"Purchase Bill"}});
+            if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+            quickItemsRef.current[row.rowId]=q.data.item;
+          }
+        }
         r=dbTxn(()=>submitBillCore());
       }
       done=r===true;
-      if(done) quickRef.current=null;
+      if(done){ quickRef.current=null; quickItemsRef.current={}; }
     }
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
     finally { setTimeout(()=>{ subRef.current=false; },done?400:0); }
@@ -399,7 +410,10 @@ export function PurchaseBillModule({navigate}){
       supplierId=selSup.id; supplierName=selSup.name;
     }
 
-    // Process cart items — create new + update existing inventory
+    // a new item typed into the bill is created by the server first (it checks name / duplicates / permission)
+    if(cart.some(x=>x.isNew&&!quickItemsRef.current[x.rowId])) return "NEED_ITEMS";
+    priceUpdatesRef.current=[];
+    // Process cart items — new items come from the server, existing items get their price / alert updated by the server after the bill is accepted
     const finalCart=cart.map(r=>{
       const pp  = parseFloat(r.pp)||0;
       const rp  = parseFloat(r.rp)||0;
@@ -407,33 +421,11 @@ export function PurchaseBillModule({navigate}){
       const ls  = parseInt(r.ls)||0;
 
       if(r.isNew){
-        // Create new inventory item
-        const newItem={
-          id:genId(), name:r.name,
-          cp:pp, rate:rp||pp, salePrice:rp||pp,
-          purchasePrice:pp, retailPrice:rp||pp,
-          stock:0,
-          lowAlert:ls,
-          status:"active",
-          ...(r.expiry?{trackExpiry:true}:{}),
-          createdAt:new Date().toISOString(),
-        };
-        const inv=DB.get("inventory")||[]; inv.push(newItem); DB.set("inventory",inv);
-        logPriceChange(newItem.id,null,newItem.salePrice,"Purchase Bill",billNo);
-        return {...r, itemId:newItem.id, pp, rp, qty};
+        const made=quickItemsRef.current[r.rowId];
+        return {...r, itemId:made.id, pp, rp, qty};
       } else {
-        // Update existing item — sale price + low stock alert.
-        // Purchase cost is NOT blended here anymore — recomputeItemCost() below
-        // derives it fresh from the full bill history after everything is saved,
-        // so it's always correct regardless of what else has happened to this item.
-        const inv=DB.get("inventory")||[];
-        const idx=inv.findIndex(i=>i.id===r.itemId);
-        if(idx!==-1){
-          { const exp={}; if(rp>0) exp.salePrice=rp; if(ls>0) exp.lowAlert=ls; if(Object.keys(exp).length) staffAllowInvFields(inv[idx].id,exp); }
-          if(rp>0) { const oldSP=inv[idx].salePrice; inv[idx].rate=rp; inv[idx].salePrice=rp; inv[idx].retailPrice=rp; logPriceChange(inv[idx].id,oldSP,rp,"Purchase Bill",billNo); }
-          if(ls>0)   inv[idx].lowAlert=ls;
-          DB.set("inventory",inv);
-        }
+        // Purchase cost is NOT blended here: recomputeItemCost() below derives it fresh from the full bill history.
+        if(rp>0||ls>0) priceUpdatesRef.current.push({id:r.itemId,...(rp>0?{salePrice:rp}:{}),...(ls>0?{lowAlert:ls}:{})});
         return {...r, pp, rp, qty};
       }
     });
@@ -483,6 +475,9 @@ export function PurchaseBillModule({navigate}){
       detail:`${supplierName} — #${billNo} (${(allBanks.find(b=>b.id===r.bankId)||{}).name||"Bank"})`,note:comments}));
     // Sound, printing, animation and clearing the form happen only AFTER the server has accepted the bill
     afterSave(()=>{
+      // the bill was accepted: the server now updates the sale price / low alert of the items on it (and writes the price history)
+      if(priceUpdatesRef.current.length){ const u=priceUpdatesRef.current; priceUpdatesRef.current=[];
+        runCommand("item_update_prices",{p_updates:u,p_source:"Purchase Bill",p_source_no:billNo}).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } }); }
       if(printOpt && printOpt!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"purchase"), printOpt); }
       playConfirmSound();
       autoDraftClear("purchase");
