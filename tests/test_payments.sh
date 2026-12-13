@@ -22,7 +22,7 @@ spay(){ echo "{\"id\":\"$1\",\"refNo\":\"$2\",\"supplierId\":\"s1\",\"mode\":\"$
 # parties and one bank exist (checked only when the lists are stored one record per row)
 # customers and suppliers are saved by the server commands (tested in test_parties.sh): here they are simply put in place
 $Q -c "insert into cloud_docs(company_id,coll,id,data,rev,chg) values ('$CO','customers','c1','{\"id\":\"c1\",\"name\":\"Ali\"}',1,900001),('$CO','suppliers','s1','{\"id\":\"s1\",\"name\":\"Bashir\"}',1,900002) on conflict do nothing" >/dev/null
-ok "bank saved" "$(put banks bk1 '{"id":"bk1","name":"HBL","balance":0}')"
+$Q -c "insert into cloud_docs(company_id,coll,id,data,rev,chg) values ('$CO','banks','bk1','{\"id\":\"bk1\",\"name\":\"HBL\",\"balance\":0}',1,900003) on conflict do nothing" >/dev/null
 
 # ---------- customer payments ----------
 ok "valid customer cash receipt" "$(put customer_payments p1 "$(cpay p1 PAY-0001 receive cash 500 0)")"
