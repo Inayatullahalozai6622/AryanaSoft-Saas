@@ -1,6 +1,7 @@
 // AryanaSoft: module "banks" (auto-split from the original single file; code unchanged)
 
 import { useRef, useState } from "react";
+import { runCommand } from "../lib/serverCommands.ts";
 import { r2 } from "./bill-common.jsx";
 import { CB_COLS, cbNoteText, cbRefNo, cbSource } from "./cashbook.jsx";
 import { cancelDayMsg } from "./customer-payment.jsx";
@@ -91,7 +92,8 @@ export function BanksModule({navigate}) {
     const k=`${t.date}${t.createdAt||""}`; if(k>(p.lastKey||"")){ p.lastKey=k; p.last=t.date; }
   });
   const todayIn=Object.values(perBank).reduce((a,p)=>a+(p.rin||0),0), todayOut=Object.values(perBank).reduce((a,p)=>a+(p.rout||0),0);
-  const fixBalances=()=>{ const l=bankLedgerMap(); const L=DB.get("banks"); L.forEach(b=>{ b.balance=l[b.id]||0; }); DB.set("banks",L); setFixAsk(false); setVMsg("Balances corrected from history."); reload(); };
+  // the server recomputes every balance from the ledger
+  const fixBalances=async()=>{ const r=await runCommand("bank_fix_balances",{}); setFixAsk(false); if(!r.ok){ setVMsg(r.error); return; } setVMsg("Balances corrected from history."); reload(); };
   const bNeedle=bq.trim().toLowerCase();
   const visBanks=banks.filter(b=>(bStat==="all"||(bStat==="inactive")===(b.status==="inactive"))
     &&(!bNeedle||`${b.name} ${b.number||""} ${b.accType||""}`.toLowerCase().includes(bNeedle)));
@@ -238,29 +240,22 @@ function AddBankModal({cur,onClose,editBank}) {
   const [err,setErr]         = useState("");
   const canDelete = isEdit && !bankHasHistory(editBank.id) && !(Number(editBank.balance)||0);
 
-  const doDelete = ()=>{
-    if(!canDelete) return;
-    DB.set("banks",(DB.get("banks")||[]).filter(b=>b.id!==editBank.id));
+  // The server checks and saves (name unique, account type, opening balance with its ledger row, delete rule, staff permission).
+  const [saving,setSaving] = useState(false);
+  const doDelete = async ()=>{
+    if(!canDelete||saving) return;
+    setSaving(true); const r=await runCommand("bank_delete",{p_id:editBank.id}); setSaving(false);
+    if(!r.ok){ setErr(r.error); return; }
     onClose();
   };
-  const save = ()=>{
-    if(isEdit){
-      const list = DB.get("banks");
-      const idx = list.findIndex(b=>b.id===editBank.id);
-      if(idx!==-1){ list[idx] = {...list[idx], status, accType}; DB.set("banks",list); }
-      onClose();
-      return;
-    }
-    if(!name.trim()){setErr("Bank name is required");return;}
-    if((DB.get("banks")||[]).some(b=>normPartyName(b.name)===normPartyName(name))){setErr("A bank with this name already exists");return;}
-    const openAmt = parseFloat(opening)||0;
-    const nb = {id:genId(),name:name.trim(),number:number.trim(),accType,balance:openAmt,status,createdAt:new Date().toISOString()};
-    const list = DB.get("banks"); list.push(nb); DB.set("banks",list);
-    if(openAmt!==0){   // a negative opening (overdraft) also needs its ledger row, otherwise the balance never matches the ledger
-      const txs = DB.get("bank_transactions");
-      txs.push({id:genId(),bankId:nb.id,type:openAmt>0?"in":"out",amount:Math.abs(openAmt),transaction:"Opening Balance",note:"Opening Balance",ref:"opening",date:todayS(),createdAt:new Date().toISOString()});
-      DB.set("bank_transactions",txs);
-    }
+  const save = async ()=>{
+    if(saving) return;
+    setSaving(true); setErr("");
+    const r = isEdit
+      ? await runCommand("bank_save",{p_bank:{id:editBank.id,status,accType}})
+      : await runCommand("bank_save",{p_bank:{name:name.trim(),number:number.trim(),accType,status,opening:parseFloat(opening)||0}});
+    setSaving(false);
+    if(!r.ok){ setErr(r.error); return; }
     onClose();
   };
 
@@ -336,7 +331,7 @@ function AddBankModal({cur,onClose,editBank}) {
               : (actionLevel("Delete")!==false && <Btn onClick={()=>setDelAsk(true)} variant="ghost" style={{color:C.red[600],marginRight:"auto"}}>Delete</Btn>))
           : <span style={{alignSelf:"center",marginRight:"auto",fontSize:13,color:"var(--as-text-3)"}}>A bank with history cannot be deleted. Set it to Inactive instead.</span>)}
         <Btn onClick={onClose} variant="ghost">Cancel</Btn>
-        <Btn onClick={save} style={{background:"#1769e0"}}>{isEdit?"Save Changes":"Add Bank"}</Btn>
+        <Btn onClick={save} style={{background:"#1769e0"}}>{saving?"Saving...":(isEdit?"Save Changes":"Add Bank")}</Btn>
       </div>
     </Modal>
   );
