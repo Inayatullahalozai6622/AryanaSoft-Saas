@@ -29,7 +29,7 @@ expect_no "future date is refused" "$(bill s8 sale 2099-01-01 1 100 100 0 100)" 
 expect_no "broken date is refused" "$(bill s9 sale 'abc' 1 100 100 0 100)" "date"
 expect_no "bill without items is refused" '[{"coll":"bills","id":"e1","op":"put","base":null,"data":{"id":"e1","no":"N-e1","type":"sale","date":"'$TODAY'","items":[],"subTotal":0,"netTotal":0}}]' "at least one item"
 # stock
-expect_ok "stock of 5 is saved" '[{"coll":"inventory","id":"i1","op":"put","base":null,"data":{"id":"i1","name":"Soap","stock":5,"dmgStock":0}}]'
+$Q -c "insert into cloud_docs(company_id,coll,id,data,rev,chg) values ('$CO','inventory','i1',\$j\${\"id\":\"i1\",\"name\":\"Soap\",\"stock\":5,\"dmgStock\":0}\$j\$::jsonb,1,800001) on conflict (company_id,coll,id) do update set data=excluded.data, rev=1, deleted=false" >/dev/null; pass "stock of 5 is in place (items are added by the server command, see test_items)"
 expect_no "negative stock is refused" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","stock":-1,"dmgStock":0}}]' "negative"
 expect_no "negative damaged stock is refused" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","stock":2,"dmgStock":-3}}]' "negative"
 expect_ok "stock down to exactly zero is fine" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","stock":0,"dmgStock":0}}]'
