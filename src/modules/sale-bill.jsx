@@ -391,13 +391,7 @@ export function NewBillModule({navigate}){
       // Quick POS: a walk-in sale (no customer) is fine when it is paid in full; credit needs a customer
       if(!(opts.saleStyle==="pos" && remaining<=0.005)){ setErrMsg(opts.saleStyle==="pos"?"Select a customer for a credit sale. A walk-in sale must be paid in full.":"Please select a customer."); return; }
     }
-    if(isNewCust && custSearch.trim()){
-      const nameToCheck = normPartyName(custSearch);
-      const sameDup = (DB.get("customers")||[]).find(c=>normPartyName(c.name)===nameToCheck);
-      if(sameDup){ setErrMsg(`This customer already exists: ${sameDup.name}. Please select it from the list.`); return; }
-      const crossDup = (DB.get("suppliers")||[]).find(s=>normPartyName(s.name)===nameToCheck);
-      if(crossDup){ setErrMsg(`This name already exists in the Supplier profile: ${crossDup.name}`); return; }
-    }
+    // (a new customer typed into the bill is checked by the SERVER when it creates the profile: same name / phone / Supplier-profile name are refused there)
     {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
     if(opts.dueDate && dueDate && remaining>0 && dueDate<todayS()){setErrMsg("Due date cannot be before today.");return;}
     if(opts.creditLimitMode==="block" && limitHit){

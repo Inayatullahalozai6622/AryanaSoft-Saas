@@ -364,13 +364,7 @@ export function PurchaseBillModule({navigate}){
   const submitBillCore=()=>{
     setErrMsg("");
     if(!supSearch.trim()){setErrMsg("Please select or enter a supplier.");return;}
-    if(isNewSup && supSearch.trim()){
-      const nameToCheck = normPartyName(supSearch);
-      const sameDup = (DB.get("suppliers")||[]).find(sp=>normPartyName(sp.name)===nameToCheck);
-      if(sameDup){ setErrMsg(`This supplier already exists: ${sameDup.name}. Please select it from the list.`); return; }
-      const crossDup = (DB.get("customers")||[]).find(c=>normPartyName(c.name)===nameToCheck);
-      if(crossDup){ setErrMsg(`This name already exists in the Customer profile: ${crossDup.name}`); return; }
-    }
+    // (a new supplier typed into the bill is checked by the SERVER when it creates the profile: same name / phone / Customer-profile name are refused there)
     if(cart.length===0){setErrMsg("Add at least one item.");return;}
     if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}
     const zeroQty=cart.find(r=>!(r.qty>0));
@@ -388,12 +382,12 @@ export function PurchaseBillModule({navigate}){
       setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${dupBill.no}). Press SUBMIT again to save it anyway.`); return;
     }
 
-    { // a typed new item must not duplicate an existing item (spaces and capitals are ignored) or another new row
-      const seen=new Set((DB.get("inventory")||[]).map(i=>normItemName(i.name)));
+    { // two new rows with the same name are caught here; a name that already exists as an item is refused by the SERVER when it creates the item
+      const seen=new Set();
       for(const r of cart.filter(x=>x.isNew)){
         const k=normItemName(r.name);
         if(!k){ setErrMsg("Enter a name for the new item."); return; }
-        if(seen.has(k)){ setErrMsg(`"${r.name}" already exists as an item. Select it from the list instead of adding a new one.`); return; }
+        if(seen.has(k)){ setErrMsg(`"${r.name}" is typed twice as a new item. Use one row.`); return; }
         seen.add(k);
       }
     }
