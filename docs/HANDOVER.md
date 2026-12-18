@@ -40,10 +40,19 @@ Multi-tenant SaaS ERP (accounting, sale / purchase bills, returns, payments, sto
 ## What is DONE / PENDING screen tests by the owner
 See docs/PROGRESS.md (top = complete list). The owner still has to report real-screen results for: payments (8 points), A1 options (3), A2 parties (6), banks (4), items (6), and the "new customer / supplier / item typed into a bill" fix (4). Ask for them, record them in PROGRESS.md.
 
+## OWNER DECISION 2026-12-17 (read before the NEXT STEPS)
+All current data is demo / testing, there is no time pressure, and the owner wants a strong enterprise-grade base (thousands of companies, lakhs of bills, proper double-entry) with NO shortcuts. He approved:
+1. A new relational design: real tables (bills, lines, stock moves, lots, payments, journal ...) instead of the generic JSON store `cloud_docs`; lists are read from the server in pages (no more downloading the whole company at login).
+2. Double-entry accounting from the start (migration 0017 is step 1 and is done). Every server command posts balanced journal entries in the same transaction.
+3. EXACT DECIMAL money. The rule "server must equal the old software to the last digit" is relaxed: where exact decimals differ from the old floating-point result, show the owner the difference and let him decide.
+4. The owner gave standing permission to fix any weakness the proper way, even if code must be rewritten.
+Plan: (1) accounting core DONE; (2) load test with lakhs of fake bills BEFORE building more (measure bill save, list, trial balance; check the hot counter row and journal growth, partition only if the numbers ask for it); (3) items + parties on the real tables; (4) purchase, then sale, returns; (5) payments, bank, expenses; (6) reports (trial balance, balance sheet); (7) staging, backup, restore test, launch. Design doc: Claude doc "AryanaSoft: Kamzoriyan aur Naya Database Design".
+The old step 1 below (wire `cloud_recompute_item` into the purchase command) now happens on the new tables in plan step 4; the costing engine and its parity test stay as the oracle.
+
 ## NEXT STEPS (in this order)
 1. Costing engine on the server, remaining pieces: wire `cloud_recompute_item` into commands; then the commands themselves, each with the same oracle (add the new document shapes to tests/engine/gen-scenarios.test.ts): purchase bill (new / edit / cancel) -> sale bill -> sale return -> purchase return -> dasti / audit / scrap -> cost-method switch (+ costLockDate rules). Browser engine switched off per module; lock the collections.
 2. Payment options (overpay, funds, duplicate, same-day cancel) to server settings + enforcement; edit screens' payCheck.
 3. Employee VIEW permission and cost hiding on READS (server queries with pages / search / filters; login must stop downloading the whole company: 100k records = 20 MB).
 4. Remaining modules (Expenses, Assets, Bank / Cash entries, Dasti, Investment, Withdrawal, Quotation, PO, HR / Shifts, Reports / SOA) with the same pattern.
-5. Double-entry accounting, in shadow mode beside the current accounting until the difference is 0.00 on every date, then switch (the previous developer's advice: never switch directly).
+5. (SUPERSEDED by the OWNER DECISION 2026-12-17 above: double-entry is built into every new command from the start; no shadow mode.)
 6. Launch readiness: staging Supabase project, backups / PITR, load test on the real tier, staged roll-out (20 -> 100 -> 300 -> rest).
