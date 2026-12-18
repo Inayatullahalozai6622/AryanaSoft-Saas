@@ -46,8 +46,15 @@ All current data is demo / testing, there is no time pressure, and the owner wan
 2. Double-entry accounting from the start (migration 0017 is step 1 and is done). Every server command posts balanced journal entries in the same transaction.
 3. EXACT DECIMAL money. The rule "server must equal the old software to the last digit" is relaxed: where exact decimals differ from the old floating-point result, show the owner the difference and let him decide.
 4. The owner gave standing permission to fix any weakness the proper way, even if code must be rewritten.
-Plan: (1) accounting core DONE; (2) load test with lakhs of fake bills BEFORE building more (measure bill save, list, trial balance; check the hot counter row and journal growth, partition only if the numbers ask for it); (3) items + parties on the real tables; (4) purchase, then sale, returns; (5) payments, bank, expenses; (6) reports (trial balance, balance sheet); (7) staging, backup, restore test, launch. Design doc: Claude doc "AryanaSoft: Kamzoriyan aur Naya Database Design".
+Plan: (1) accounting core DONE; (2) DONE 2026-12-18: load test with lakhs of fake bills (see tests/perf/README.md); no partitioning needed at this size; (3) items + parties on the real tables; (4) purchase, then sale, returns; (5) payments, bank, expenses; (6) reports (trial balance, balance sheet); (7) staging, backup, restore test, launch. Design doc: Claude doc "AryanaSoft: Kamzoriyan aur Naya Database Design".
 The old step 1 below (wire `cloud_recompute_item` into the purchase command) now happens on the new tables in plan step 4; the costing engine and its parity test stay as the oracle.
+
+## DESIGN RULES FROM THE SPEED TEST (2026-12-18)
+1. Take the document number and the journal entry number LAST in a command, right before commit, and keep the command short. One company's commands queue behind the number counter for as long as they hold it (measured: 19 per second per company if a command holds 50 ms, 1,150 per second if it is quick).
+2. Every list is read in pages from the server with keyset paging (date + id), never the whole company. The old whole-company load (`cloud_load`) took 4 s and 51 MB at 100,000 bills and killed the server at 300,000.
+3. Trial balance over the whole history takes 0.5 s at 1.6 M lines and grows with the data: when the reports are built, add saved period balances (written when a period is locked) and sum only what came after.
+4. Plan for about 1.1 KB per journal entry (table + indexes).
+5. The speed test machine was small (1 CPU, 4 GB); repeat the write test on the real Supabase size before launch, on a separate staging project.
 
 ## NEXT STEPS (in this order)
 1. Costing engine on the server, remaining pieces: wire `cloud_recompute_item` into commands; then the commands themselves, each with the same oracle (add the new document shapes to tests/engine/gen-scenarios.test.ts): purchase bill (new / edit / cancel) -> sale bill -> sale return -> purchase return -> dasti / audit / scrap -> cost-method switch (+ costLockDate rules). Browser engine switched off per module; lock the collections.
