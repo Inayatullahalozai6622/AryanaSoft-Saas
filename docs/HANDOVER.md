@@ -49,6 +49,12 @@ All current data is demo / testing, there is no time pressure, and the owner wan
 Plan: (1) accounting core DONE; (2) DONE 2026-12-18: load test with lakhs of fake bills (see tests/perf/README.md); no partitioning needed at this size; (3) items + parties on the real tables; (4) purchase, then sale, returns; (5) payments, bank, expenses; (6) reports (trial balance, balance sheet); (7) staging, backup, restore test, launch. Design doc: Claude doc "AryanaSoft: Kamzoriyan aur Naya Database Design".
 The old step 1 below (wire `cloud_recompute_item` into the purchase command) now happens on the new tables in plan step 4; the costing engine and its parity test stay as the oracle.
 
+## OWNER DECISIONS 2026-12-18 (in addition to the ones above)
+1. CURRENCY: no live exchange rates and no multi-currency accounting. Only a currency DISPLAY option: the symbol or code (for example $, PKR, AFN) shown next to amounts. It is already a company setting (`company.currency`, Settings > Company, now only Rs. / USD / EUR / AED): extend the list (symbol or code, before or after the amount) in step 3c.
+2. GST / VAT is wanted NOW so the bills are not rebuilt later: step 3c adds tax rates (company table), tax accounts in the chart (Output tax payable, Input tax receivable), the item default tax, and the party tax number / exempt flag (already in `partners`). Bills (steps 5-6) then carry tax lines and post to those accounts.
+3. ONE PARTY: a party is one record that can be customer, supplier or both with ONE ledger / statement (done in 0018). Never rebuild the old linked customer + supplier pair.
+ORDER: finish step 3 completely (3b screens) -> 3c tax + currency display -> step 4 items. Do not start the next one before the one before is done, applied live and checked.
+
 ## DESIGN RULES FROM THE SPEED TEST (2026-12-18)
 1. Take the document number and the journal entry number LAST in a command, right before commit, and keep the command short. One company's commands queue behind the number counter for as long as they hold it (measured: 19 per second per company if a command holds 50 ms, 1,150 per second if it is quick).
 2. Every list is read in pages from the server with keyset paging (date + id), never the whole company. The old whole-company load (`cloud_load`) took 4 s and 51 MB at 100,000 bills and killed the server at 300,000.
