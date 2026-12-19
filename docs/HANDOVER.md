@@ -55,6 +55,11 @@ The old step 1 below (wire `cloud_recompute_item` into the purchase command) now
 3. ONE PARTY: a party is one record that can be customer, supplier or both with ONE ledger / statement (done in 0018). Never rebuild the old linked customer + supplier pair.
 ORDER: finish step 3 completely (3b screens) -> 3c tax + currency display -> step 4 items. Do not start the next one before the one before is done, applied live and checked.
 
+## CUT-OVER PLAN OF STEP 3 (written 2026-12-19)
+Live now: migrations 0017, 0018, 0019. The old screens still call the OLD 0013 commands, which still work. The new tables are empty on live; the import has NOT been run.
+3b-2 code is written and tested (see PROGRESS), not deployed. Order that must be kept: (1) deploy the new screens (3b-2) -> (2) immediately run `select partners_import_legacy('<company id>')` for each shop (Supabase SQL editor; the result lists any name / phone clashes) -> (3) check the lists -> (4) remove the old commands (3b-3). Do NOT run the import while the old screens are still deployed (old commands would then write documents the new tables do not know). Dry run on the real demo data (2026-12-19, rolled back): shop 'inayatullah traders' 3 customers + 4 suppliers + 8 bills -> 7 parties, no pairs, 6 documents get a new party id, nothing lost.
+Old-shape documents written by the projection: id = the party id on BOTH lists for a party that is both; the old code that follows linkedCustomerId / linkedSupplierId therefore finds the same id on both sides. If an old screen shows a 'both' party twice or adds its balances twice, that is the place to look.
+
 ## DESIGN RULES FROM THE SPEED TEST (2026-12-18)
 1. Take the document number and the journal entry number LAST in a command, right before commit, and keep the command short. One company's commands queue behind the number counter for as long as they hold it (measured: 19 per second per company if a command holds 50 ms, 1,150 per second if it is quick).
 2. Every list is read in pages from the server with keyset paging (date + id), never the whole company. The old whole-company load (`cloud_load`) took 4 s and 51 MB at 100,000 bills and killed the server at 300,000.
