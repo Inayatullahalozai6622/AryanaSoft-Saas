@@ -7,7 +7,7 @@ import { daCsv } from "./daily-activities.jsx";
 import { DashGuard, DashKpi, dashKpiGrid, daysBetween, overdueParties, setNavPreset } from "./dashboard.jsx";
 import { genId, todayS } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
+import { savePartner, setPartnerStatus, deletePartner, partyNet, netToSides } from "../lib/partnerApi.ts";
 import { PName, fmtAmt, fmtDate } from "./format-utils.jsx";
 import { PagerBar, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
 import { C, QuickIcon } from "./layout.jsx";
@@ -56,13 +56,10 @@ function PartyDeleteModal({id,kind,cur,onClose,onDone}){
   const bal = kind==="customer" ? calcCustomerDisplayBalance(id) : calcSupplierDisplayBalance(id);
   const inactive = party.status==="inactive";
   const label = kind==="customer"?"Customer":"Supplier";
-  // A "Both" party is one person with two records (customer + supplier): delete / deactivate must act on both, never leave one half behind
-  const otherColl = kind==="customer"?"suppliers":"customers";
-  const otherId   = kind==="customer"?party.linkedSupplierId:party.linkedCustomerId;
-  // the server decides (a profile with transactions or an opening balance can only be deactivated) and acts on both halves of a "Both" party
+  // A party is ONE record (customer, supplier or both): the server decides (a party with transactions or an opening balance can only be deactivated)
   const [busy,setBusy]=useState(false); const [msg,setMsg]=useState("");
-  const doDelete = async ()=>{ if(busy) return; setBusy(true); setMsg(""); const r=await runCommand("party_delete",{p_kind:kind,p_id:id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
-  const doDeactivate = async ()=>{ if(busy) return; setBusy(true); setMsg(""); const r=await runCommand("party_deactivate",{p_kind:kind,p_id:id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
+  const doDelete = async ()=>{ if(busy) return; setBusy(true); setMsg(""); const r=await deletePartner(id); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
+  const doDeactivate = async ()=>{ if(busy) return; setBusy(true); setMsg(""); const r=await setPartnerStatus(id,"inactive"); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
   return (
     <Modal title={h.any?`Deactivate ${label}`:`Delete ${label}`} onClose={onClose} width={400}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:14,lineHeight:1.7}}>
@@ -396,9 +393,9 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
   const creditLimitRef = useRef(editItem?.creditLimit?.toString()  || "");
   // the opening balance can be set when the customer is added and changed only while the customer has no transactions (the server enforces it)
   const showOpening = !isEdit || partyHistory(editItem.id).count===0;
-  const open0 = editItem?.openingBalance || 0;
-  const debitRef       = useRef(open0>0 ? String(open0) : "");
-  const creditRef      = useRef(open0<0 ? String(-open0) : "");
+  const open0 = editItem ? partyNet(editItem.id) : 0;   // ONE net number for the party (a party that is both keeps it on one side only, so never read just this record)
+  const debitRef       = useRef(netToSides(open0).debit ? String(netToSides(open0).debit) : "");
+  const creditRef      = useRef(netToSides(open0).credit ? String(netToSides(open0).credit) : "");
   const [obHas,setObHas]  = useState({d:open0>0,c:open0<0}); // opening balance: only one side may be filled
   const [saving,setSaving] = useState(false);
 
@@ -409,18 +406,18 @@ function CustomerFormModal({ editItem, cur, onClose, onSaved }) {
   const [profileType, setProfileType] = useState(editItem?.profileType || "customer");
   const [err,         setErr]         = useState("");
 
-  // Everything is checked and saved by the server (duplicates, linked supplier record, opening balance rule, permissions).
+  // Everything is checked and saved by the server (duplicates, opening balance rule, permissions). A party is ONE record, so a "Both" party has one name, one phone, one opening balance.
   const save = async () => {
     if (saving) return;
-    const payload = {
+    const form = {
       ...(isEdit ? { id: editItem.id } : {}),
-      name: nameRef.current.trim(), phone: phoneRef.current.trim(), address: addressRef.current.trim(), email: emailRef.current.trim(),
-      area, creditLimit: parseFloat(creditLimitRef.current) || 0, status, profileType, priceLevel,
+      type: profileType, name: nameRef.current.trim(), phone: phoneRef.current.trim(), address: addressRef.current.trim(), email: emailRef.current.trim(),
+      area, creditLimit: parseFloat(creditLimitRef.current) || 0, status, priceLevel,
       ...(partyOpts().extra ? { whatsapp: waRef.current.trim(), notes: notesRef.current.trim() } : {}),
-      ...(showOpening ? { debit: parseFloat(debitRef.current) || 0, credit: parseFloat(creditRef.current) || 0 } : {}),
+      showOpening, debit: parseFloat(debitRef.current) || 0, credit: parseFloat(creditRef.current) || 0,
     };
     setSaving(true); setErr("");
-    const r = await runCommand("party_save", { p_kind: "customer", p_party: payload });
+    const r = await savePartner(form);
     setSaving(false);
     if (!r.ok) { setErr(r.error); return; }
     playConfirmSound();

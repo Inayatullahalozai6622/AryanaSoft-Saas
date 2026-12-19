@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { genId } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
+import { saveArea, removeArea } from "../lib/partnerApi.ts";
 import { DateTimeCell } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
 import { ErrBox, RowActionsMenu, useBackState } from "./shell-widgets.jsx";
@@ -30,14 +30,14 @@ export function AreaListModule() {
   const save = async ()=>{
     if(saving) return;
     setSaving(true); setErr("");
-    const r = await runCommand("area_save",{p_area:{...(editItem?{id:editItem.id}:{}),region:region.trim(),area:area.trim()}});
+    const r = await saveArea({...(editItem?{id:editItem.id}:{}),region:region.trim(),area:area.trim()});
     setSaving(false);
     if(!r.ok){ setErr(r.error); return; }
     reload(); closeForm();
   };
 
   const startEdit = it=>{setEditItem(it);setRegion(it.region);setArea(it.area);setErr("");setShowForm(true);};
-  const doDelete  = async id=>{ const r=await runCommand("area_delete",{p_id:id}); if(!r.ok){ setErr(r.error); setDeleteId(null); return; } reload(); setDeleteId(null); };
+  const doDelete  = async id=>{ const r=await removeArea(id); if(!r.ok){ setErr(r.error); setDeleteId(null); return; } reload(); setDeleteId(null); };
 
   const filtered = areas.filter(a=>
     a.region.toLowerCase().includes(search.toLowerCase())||

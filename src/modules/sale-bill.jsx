@@ -9,7 +9,7 @@ import { normPartyName } from "./customers.jsx";
 import { navPreset } from "./dashboard.jsx";
 import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { DB, dbTxn } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
+import { savePartner, legacyFromPartner } from "../lib/partnerApi.ts";
 import { AMT_MAX, PName, fmtAmt } from "./format-utils.jsx";
 import { fifoPlan, recomputeItemCost, saleBillStockOut } from "./inventory-core.jsx";
 import { findItemByCode } from "./inventory-ui.jsx";
@@ -366,9 +366,9 @@ export function NewBillModule({navigate}){
     try{
       let r=dbTxn(()=>submitBillCore());
       if(r==="NEED_PARTY"){
-        const q=await runCommand("party_save",{p_kind:"customer",p_party:{name:custSearch.trim(),phone:custPhoneRef.current,address:custAddressRef.current,area:custArea,status:"active",profileType:"customer",creditLimit:0}});
+        const q=await savePartner({type:"customer",name:custSearch.trim(),phone:custPhoneRef.current,address:custAddressRef.current,area:custArea,status:"active",creditLimit:0});
         if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
-        quickRef.current={key:custSearch.trim()+"|"+custPhoneRef.current,party:q.data.party};
+        quickRef.current={key:custSearch.trim()+"|"+custPhoneRef.current,party:legacyFromPartner(q.data.partner,"customer")};
         r=dbTxn(()=>submitBillCore());
       }
       done=r===true;

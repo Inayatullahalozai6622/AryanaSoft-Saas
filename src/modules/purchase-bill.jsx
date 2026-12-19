@@ -9,6 +9,7 @@ import { navPreset } from "./dashboard.jsx";
 import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { DB, byStamp, dbTxn } from "./db.jsx";
 import { runCommand } from "../lib/serverCommands.ts";
+import { savePartner, legacyFromPartner } from "../lib/partnerApi.ts";
 import { AMT_MAX, PName, fmtAmt, fmtDate, round2 } from "./format-utils.jsx";
 import { lastPurchaseRate, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { findItemByCode, logPriceChange } from "./inventory-ui.jsx";
@@ -342,9 +343,9 @@ export function PurchaseBillModule({navigate}){
       let r=dbTxn(()=>submitBillCore());
       for(let guard=0; guard<4 && (r==="NEED_PARTY"||r==="NEED_ITEMS"); guard++){
         if(r==="NEED_PARTY"){
-          const q=await runCommand("party_save",{p_kind:"supplier",p_party:{name:supSearch.trim(),phone:supPhoneRef.current,address:supAddressRef.current,status:"active",profileType:"supplier"}});
+          const q=await savePartner({type:"supplier",name:supSearch.trim(),phone:supPhoneRef.current,address:supAddressRef.current,status:"active"});
           if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
-          quickRef.current={key:supSearch.trim()+"|"+supPhoneRef.current,party:q.data.party};
+          quickRef.current={key:supSearch.trim()+"|"+supPhoneRef.current,party:legacyFromPartner(q.data.partner,"supplier")};
         } else {
           for(const row of cart.filter(x=>x.isNew&&!quickItemsRef.current[x.rowId])){
             const pp=parseFloat(row.pp)||0, rp=parseFloat(row.rp)||0, ls=parseInt(row.ls)||0;

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { PartyListPage, normPartyName, partyHistory, partyOpts } from "./customers.jsx";
 import { genId } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
+import { savePartner, partyNet, netToSides } from "../lib/partnerApi.ts";
 import { C } from "./layout.jsx";
 import { ErrBox } from "./shell-widgets.jsx";
 import { playConfirmSound } from "./sounds-discounts.jsx";
@@ -27,28 +27,28 @@ export function SupplierFormModal({editItem,cur,onClose,onSaved}){
   const notesRef  =useRef(editItem?.notes   ||"");
   // the opening balance can be set when the supplier is added and changed only while the supplier has no transactions (the server enforces it)
   const showOpening=!isEdit||partyHistory(editItem.id).count===0;
-  const open0=editItem?.openingBalance||0;   // supplier: credit = positive, debit = negative
-  const debitRef  =useRef(open0<0?String(-open0):"");
-  const creditRef =useRef(open0>0?String(open0):"");
-  const [obHas,setObHas]  = useState({d:open0<0,c:open0>0}); // opening balance: only one side may be filled
+  const open0=editItem?partyNet(editItem.id):0;   // ONE net number for the party: debit = they owe us (net > 0), credit = we owe them (net < 0)
+  const debitRef  =useRef(netToSides(open0).debit?String(netToSides(open0).debit):"");
+  const creditRef =useRef(netToSides(open0).credit?String(netToSides(open0).credit):"");
+  const [obHas,setObHas]  = useState({d:open0>0,c:open0<0}); // opening balance: only one side may be filled
   const [saving,setSaving]=useState(false);
   const [area,setArea]               =useState(editItem?.area       ||"");
   const [status,setStatus]           =useState(editItem?.status     ||"active");
   const [profileType,setProfileType] =useState(editItem?.profileType||"supplier");
   const [err,setErr]                 =useState("");
 
-  // Everything is checked and saved by the server (duplicates, linked customer record, opening balance rule, permissions).
+  // Everything is checked and saved by the server (duplicates, opening balance rule, permissions). A party is ONE record.
   const save=async()=>{
     if(saving) return;
-    const payload={
+    const form={
       ...(isEdit?{id:editItem.id}:{}),
-      name:nameRef.current.trim(), phone:phoneRef.current.trim(), address:addressRef.current.trim(), email:emailRef.current.trim(),
-      area, status, profileType,
+      type:profileType, name:nameRef.current.trim(), phone:phoneRef.current.trim(), address:addressRef.current.trim(), email:emailRef.current.trim(),
+      area, status,
       ...(partyOpts().extra?{whatsapp:waRef.current.trim(),notes:notesRef.current.trim()}:{}),
-      ...(showOpening?{debit:parseFloat(debitRef.current)||0,credit:parseFloat(creditRef.current)||0}:{}),
+      showOpening, debit:parseFloat(debitRef.current)||0, credit:parseFloat(creditRef.current)||0,
     };
     setSaving(true); setErr("");
-    const r=await runCommand("party_save",{p_kind:"supplier",p_party:payload});
+    const r=await savePartner(form);
     setSaving(false);
     if(!r.ok){ setErr(r.error); return; }
     playConfirmSound();
