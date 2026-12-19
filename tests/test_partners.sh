@@ -157,6 +157,15 @@ has "...but sending the same opening balance again is fine" "$(PS '{"id":"'$LID'
 has "a supplier-only party may carry a balance on the other side (an advance): it stays a supplier" "$(PS '{"id":"'$SID'","type":"supplier"}')" '"type": "supplier"'
 has "a supplier can become both" "$(PS '{"id":"'$SID'","type":"both"}')" '"type": "both"'
 
+# ---------- a corrected opening balance frees the side again
+R=$(PS '{"type":"both","name":"Opening Mistake","openingBalance":-250}'); MID=$(pid "$R")
+has "an opening balance on the supplier side keeps the supplier role" "$(PS '{"id":"'$MID'","type":"customer"}')" "must stay a supplier"
+PS '{"id":"'$MID'","openingBalance":0}' >/dev/null
+has "...once it is corrected to zero the role can go (the reversed entry does not count)" "$(PS '{"id":"'$MID'","type":"customer"}')" '"type": "customer"'
+R=$(PS '{"type":"both","name":"Opening Right Side","openingBalance":250}'); RID=$(pid "$R")
+has "an opening balance on the customer side keeps the customer role" "$(PS '{"id":"'$RID'","type":"supplier"}')" "must stay a customer"
+has "...but the supplier role can go" "$(PS '{"id":"'$RID'","type":"customer"}')" '"type": "customer"'
+
 # ---------- the old design still names a party: it counts as history too
 R=$(PS '{"type":"customer","name":"Legacy Friend"}'); GID=$(pid "$R")
 $Q -c "insert into cloud_docs(company_id,coll,id,data,chg) values ('$CO','bills','ptest-1','{\"customerId\":\"$GID\"}'::jsonb, 999999)" >/dev/null
