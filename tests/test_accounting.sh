@@ -18,9 +18,9 @@ jid(){ echo "$1" | sed -E 's/.*"id": "([^"]+)".*/\1/'; }
 $Q -c "update companies set status='active', trial_ends=null where id in ('$CO','$CO2'); delete from accounting_locks; truncate journal_lines, journal_entries; delete from doc_counters where key='journal'; delete from audit_log where action='accounting.lock'; delete from companies where id='cccccccc-0000-0000-0000-000000000003'" >/dev/null
 
 # ---------- the chart of accounts
-is "every shop has the default chart (20 accounts)" "$(val "select count(*) from accounts where company_id='$CO'")" "20"
-is "the other shop has its own chart" "$(val "select count(*) from accounts where company_id='$CO2'")" "20"
-is "a new company gets its chart automatically" "$(val "insert into companies(id,name,status) values ('cccccccc-0000-0000-0000-000000000003','Shop C','active'); select count(*) from accounts where company_id='cccccccc-0000-0000-0000-000000000003'" | tail -1)" "20"
+is "every shop has the default chart (22 accounts)" "$(val "select count(*) from accounts where company_id='$CO'")" "22"
+is "the other shop has its own chart" "$(val "select count(*) from accounts where company_id='$CO2'")" "22"
+is "a new company gets its chart automatically" "$(val "insert into companies(id,name,status) values ('cccccccc-0000-0000-0000-000000000003','Shop C','active'); select count(*) from accounts where company_id='cccccccc-0000-0000-0000-000000000003'" | tail -1)" "22"
 has "an account code can not repeat in a shop" "$(val "insert into accounts(company_id,code,name,type) values ('$CO','1000','Another','asset')")" "duplicate key"
 has "an account name can not repeat (capitals and spaces ignored)" "$(val "insert into accounts(company_id,code,name,type) values ('$CO','9999','  cash IN hand ','asset')")" "duplicate key"
 has "a wrong account type is refused" "$(val "insert into accounts(company_id,code,name,type) values ('$CO','9998','X','pretend')")" "violates check"
