@@ -23,6 +23,9 @@ export function SupplierFormModal({editItem,cur,onClose,onSaved}){
   const phoneRef  =useRef(editItem?.phone   ||"");
   const addressRef=useRef(editItem?.address ||"");
   const emailRef  =useRef(editItem?.email   ||"");
+  const taxOn=!!DB.getObj("company").taxEnabled;   // the tax boxes show only when the company has tax switched on
+  const taxNoRef=useRef(editItem?.taxNo||"");
+  const [taxExempt,setTaxExempt]=useState(!!editItem?.taxExempt);
   const waRef     =useRef(editItem?.whatsapp||"");
   const notesRef  =useRef(editItem?.notes   ||"");
   // the opening balance can be set when the supplier is added and changed only while the supplier has no transactions (the server enforces it)
@@ -45,6 +48,7 @@ export function SupplierFormModal({editItem,cur,onClose,onSaved}){
       type:profileType, name:nameRef.current.trim(), phone:phoneRef.current.trim(), address:addressRef.current.trim(), email:emailRef.current.trim(),
       area, status,
       ...(partyOpts().extra?{whatsapp:waRef.current.trim(),notes:notesRef.current.trim()}:{}),
+      ...(taxOn?{taxNo:taxNoRef.current.trim(),taxExempt}:{}),
       showOpening, debit:parseFloat(debitRef.current)||0, credit:parseFloat(creditRef.current)||0,
     };
     setSaving(true); setErr("");
@@ -123,6 +127,14 @@ export function SupplierFormModal({editItem,cur,onClose,onSaved}){
             <input defaultValue={addressRef.current} onChange={e=>addressRef.current=e.target.value}
               placeholder="Street / Shop No." style={fld} onFocus={onFoc} onBlur={onBlr}/>
           </div>
+          {taxOn&&(<div style={field}>
+            <label style={lbl}>Tax registration no. <span style={{color:"var(--as-text-3)",fontWeight:400}}>(NTN / GST / VAT, optional)</span></label>
+            <input defaultValue={taxNoRef.current} onChange={e=>taxNoRef.current=e.target.value}
+              placeholder="e.g. 1234567-8" style={fld} onFocus={onFoc} onBlur={onBlr}/>
+            <label style={{display:"flex",alignItems:"center",gap:8,marginTop:8,fontSize:13,cursor:"pointer"}}>
+              <input type="checkbox" checked={taxExempt} onChange={e=>setTaxExempt(e.target.checked)}/> Tax exempt <span style={{color:"var(--as-text-3)"}}>(no tax is charged to this party)</span>
+            </label>
+          </div>)}
           {partyOpts().extra&&(<>
             <div style={field}>
               <label style={lbl}>WhatsApp Number <span style={{color:"var(--as-text-3)",fontWeight:400}}>(if different from phone)</span></label>
