@@ -25,7 +25,7 @@ $Q -c "update companies set status='active', trial_ends=null, features='{}' wher
 AID=$(as authenticated $OWNER "select area_upsert('$CO','{\"region\":\"North\",\"area\":\"Market\"}'::jsonb)" | sed -E 's/.*"id": "([^"]+)".*/\1/')
 is "an area becomes an old-shape areas document with the same id" "$(d areas $AID area)" "Market"
 is "...with its region" "$(d areas $AID region)" "North"
-R=$(PS '{"type":"customer","name":"Ahmed Khan","phone":"0300-1","creditLimit":5000,"priceLevel":"wholesale","openingBalance":500.50,"areaId":"'$AID'","notes":"vip"}'); C1=$(pid "$R")
+R=$(PS '{"type":"customer","name":"Ahmed Khan","phone":"0300-1","creditLimit":5000,"priceLevel":"wholesale","openingBalance":500.50,"areaId":"'$AID'","notes":"vip","taxNo":"NTN-77","taxExempt":true}'); C1=$(pid "$R")
 is "a customer is projected to the old customers list, same id" "$(d customers $C1 name)" "Ahmed Khan"
 is "...profile type customer" "$(d customers $C1 profileType)" "customer"
 is "...opening balance: positive = they owe us" "$(d customers $C1 openingBalance)" "500.50"
@@ -33,6 +33,7 @@ is "...credit limit" "$(d customers $C1 creditLimit)" "5000.00"
 is "...price level" "$(d customers $C1 priceLevel)" "wholesale"
 is "...the area by name, as the old screens expect" "$(d customers $C1 area)" "Market"
 is "...status and notes" "$(d customers $C1 status)/$(d customers $C1 notes)" "active/vip"
+is "...the tax registration number and the tax-exempt flag (for the party form)" "$(d customers $C1 taxNo)/$(d customers $C1 taxExempt)" "NTN-77/true"
 is "...and nothing in the old suppliers list" "$(live suppliers $C1)" "0"
 
 # ---------- opening balance conventions of the two sides
@@ -45,9 +46,10 @@ R=$(PS '{"type":"customer","name":"We Owe Customer","openingBalance":-70}'); C2=
 is "a customer we owe 70: customer opening balance -70" "$(d customers $C2 openingBalance)" "-70.00"
 
 # ---------- both: two documents, linked, SAME id, the net opening on one side
-R=$(PS '{"type":"both","name":"Dawood Brothers","openingBalance":500}'); B1=$(pid "$R")
+R=$(PS '{"type":"both","name":"Dawood Brothers","openingBalance":500,"taxNo":"GST-9"}'); B1=$(pid "$R")
 is "a party that is both gets a customers document" "$(live customers $B1)" "1"
 is "...and a suppliers document with the SAME id" "$(live suppliers $B1)" "1"
+is "...the tax number on both documents" "$(d customers $B1 taxNo)/$(d suppliers $B1 taxNo)" "GST-9/GST-9"
 is "...profile type both on both" "$(d customers $B1 profileType)/$(d suppliers $B1 profileType)" "both/both"
 is "...linked to each other" "$(d customers $B1 linkedSupplierId)/$(d suppliers $B1 linkedCustomerId)" "$B1/$B1"
 is "...they owe us 500: customer side carries it, supplier side 0" "$(d customers $B1 openingBalance)/$(d suppliers $B1 openingBalance)" "500.00/0"
