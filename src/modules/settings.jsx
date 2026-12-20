@@ -15,6 +15,7 @@ import { genId, todayS } from "./dates-entries.jsx";
 import { DB, DB_KEY, dbSnapshotInfo, storageUsage } from "./db.jsx";
 import { saveCompanyOptions } from "../lib/companySettings.ts";
 import { runCommand } from "../lib/serverCommands.ts";
+import { listTaxRates, saveTaxRate, removeTaxRate, formatMoney } from "../lib/tax.ts";
 import { EXP_OPT_DEFAULTS } from "./expenses.jsx";
 import { REP_OPT_DEFAULTS } from "./financial-reports.jsx";
 import { fmtDate } from "./format-utils.jsx";
@@ -329,6 +330,7 @@ const SETTINGS_GROUPS=["Organization","Sales & Purchases","Money","Parties & Rep
 
 const SETTINGS_SECTIONS=[
   {id:"company",group:"Organization",label:"Company",desc:"Shop name, address, contact and currency.",kw:"name address phone email currency profile"},
+  {id:"tax",group:"Organization",label:"Tax (GST / VAT)",desc:"Tax on or off, the tax name, tax rates and whether prices include tax.",kw:"tax gst vat sales tax rate inclusive exclusive ntn strn registration"},
   {id:"print",group:"Organization",label:"Print & Branding",desc:"Logo, header, footer, terms and print defaults.",kw:"logo header footer terms print a4 thermal previous balance"},
   {id:"numbering",group:"Organization",label:"Numbering & Formats",desc:"Bill, payment and order number prefixes and date format.",kw:"prefix number invoice format date"},
   {id:"bills",group:"Sales & Purchases",label:"Sale & Purchase Bill",desc:"Layout, hold, credit limit, split payment and bill rules.",kw:"sale purchase bill hold credit limit split delivery charges layout purchase order invoice"},
@@ -388,6 +390,15 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
   const dirty = JSON.stringify(company)!==base;
   useEffect(()=>{ if(onDirty) onDirty(dirty); },[dirty]); // report dirty state to the parent popup
   const discard = ()=>{ const c=DB.getObj("company"); setCompany(c); setBase(JSON.stringify(c)); };
+
+  // ── Tax rates: a list kept by the server. Each change is saved at once (the options above them go with Save Changes). Only the Owner can change them. ──
+  const [taxRates,setTaxRates] = useState([]);
+  const [taxMsg,setTaxMsg]     = useState("");
+  const [taxForm,setTaxForm]   = useState(null);   // null = closed, {id?,name,rate} = adding / editing
+  const [taxBusy,setTaxBusy]   = useState(false);
+  const loadTaxRates = async ()=>{ const r=await listTaxRates(); if(r.ok){ setTaxRates(r.data.taxRates||[]); setTaxMsg(""); } else setTaxMsg(r.error); };
+  useEffect(()=>{ if(vis("tax")) loadTaxRates(); },[secId,embed,qq]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const runTax = async (fn)=>{ if(taxBusy) return; setTaxBusy(true); setTaxMsg(""); const r=await fn(); setTaxBusy(false); if(!r.ok){ setTaxMsg(r.error); return false; } await loadTaxRates(); return true; };
 
   // ── Logo upload ──
   const [logoWarn,setLogoWarn] = useState("");
@@ -583,14 +594,77 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
             <div style={{...row2,marginBottom:16}}>
               <div><Label>NTN / STRN (optional)</Label>
                 <Inp value={company.ntn||""} onChange={v=>patch({ntn:v})} placeholder="e.g. 1234567-8"/></div>
-              <div><Label>Currency</Label>
+              <div><Label>Currency (shown next to every amount)</Label>
                 <Sel value={company.currency ?? "Rs."} onChange={v=>patch({currency:v})}>
                   <option value="">Default (no currency symbol)</option>
-                  <option>Rs.</option><option>USD</option><option>EUR</option><option>AED</option>
+                  {[...new Set(["Rs.","PKR","AFN","$","USD","\u20AC","EUR","\u00A3","GBP","AED","SAR","INR",company.currency].filter(x=>x!==undefined&&x!==null&&x!==""))].map(x=><option key={x} value={x}>{x}</option>)}
                 </Sel></div>
+            </div>
+            <div style={{...row2,marginBottom:16}}>
+              <div><Label>Currency position</Label>
+                <Sel value={company.currencyPosition||"before"} onChange={v=>patch({currencyPosition:v})}>
+                  <option value="before">Before the amount</option>
+                  <option value="after">After the amount</option>
+                </Sel></div>
+              <div><Label>Example</Label>
+                <div style={{height:36,display:"flex",alignItems:"center",fontSize:14,fontWeight:600,color:C.slate[700]}}>{formatMoney(1234.5,{currency:company.currency??"Rs.",currencyPosition:company.currencyPosition||"before"})}</div></div>
             </div>
           </div>
         )}
+
+        {/* ── TAX (GST / VAT) ── */}
+        {vis("tax") && (()=>{
+          const seg=(on,label,fn)=>(<button key={label} type="button" onClick={fn}
+            style={{height:30,padding:"0 14px",borderRadius:6,cursor:"pointer",fontSize:13,fontWeight:600,border:`1px solid ${on?C.indigo[600]:C.slate[200]}`,background:on?C.indigo[600]:"#fff",color:on?"#fff":C.slate[700]}}>{label}</button>);
+          const tn=company.taxName||"GST";
+          const rowSt={display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"10px 0",borderBottom:`1px solid ${C.slate[100]}`,flexWrap:"wrap"};
+          const active=taxRates.filter(r=>r.isActive);
+          return (
+          <div data-sec="tax" style={{...panelSt,maxWidth:820}}>
+            <div style={sectionTitle}>Tax ({tn})</div>
+            <div style={helpTx}>Switch tax on if you charge GST, VAT or sales tax. The server keeps the tax rates and does the tax arithmetic, so every bill is checked the same way. Press Save Changes after changing the options; tax rates are saved at once. Only the Owner can change them.</div>
+            <div style={rowSt}><div><div style={{fontWeight:600,fontSize:14}}>Charge tax on bills</div><div style={{fontSize:12.5,color:"var(--as-text-2)"}}>Off = no tax lines anywhere.</div></div>
+              <div style={{display:"flex",gap:6}}>{seg(!!company.taxEnabled,"On",()=>patch({taxEnabled:true}))}{seg(!company.taxEnabled,"Off",()=>patch({taxEnabled:false}))}</div></div>
+            <div style={rowSt}><div><div style={{fontWeight:600,fontSize:14}}>Tax name</div><div style={{fontSize:12.5,color:"var(--as-text-2)"}}>Printed on bills (up to 20 characters).</div></div>
+              <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+                {["GST","VAT","Sales Tax"].map(x=>seg(company.taxName===x,x,()=>patch({taxName:x})))}
+                <div style={{width:130}}><Inp value={company.taxName||""} onChange={v=>patch({taxName:v||null})} placeholder="GST" /></div></div></div>
+            <div style={rowSt}><div><div style={{fontWeight:600,fontSize:14}}>Prices already include tax</div><div style={{fontSize:12.5,color:"var(--as-text-2)"}}>Yes = the price you type is the total with tax; the tax is taken out of it. No = tax is added on top.</div></div>
+              <div style={{display:"flex",gap:6}}>{seg(!!company.pricesIncludeTax,"Yes",()=>patch({pricesIncludeTax:true}))}{seg(!company.pricesIncludeTax,"No",()=>patch({pricesIncludeTax:false}))}</div></div>
+            <div style={{...rowSt,alignItems:"flex-end"}}><div style={{flex:1,minWidth:220}}><Label>Your tax registration no. (NTN / STRN / GST / VAT no.)</Label>
+              <Inp value={company.ntn||""} onChange={v=>patch({ntn:v})} placeholder="e.g. 1234567-8"/></div>
+              <div style={{flex:1,minWidth:220}}><Label>Default tax rate</Label>
+                <Sel value={company.defaultTaxRateId||""} onChange={v=>patch({defaultTaxRateId:v||null})}>
+                  <option value="">None</option>
+                  {active.map(r=><option key={r.id} value={r.id}>{r.name} ({r.rate}%)</option>)}
+                </Sel></div></div>
+
+            <div style={{...sectionTitle,marginTop:18}}>Tax rates</div>
+            {taxMsg&&<div style={{background:"#fef2f2",border:"1px solid #fecaca",color:"#b91c1c",borderRadius:6,padding:"8px 12px",fontSize:13,marginBottom:10}}>{taxMsg}</div>}
+            {taxRates.length===0&&<div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10}}>No tax rates yet. Add one, for example "{tn} 17%" with the rate 17.</div>}
+            {taxRates.map(r=>(
+              <div key={r.id} style={{...rowSt,opacity:r.isActive?1:0.6}}>
+                <div><span style={{fontWeight:600}}>{r.name}</span> <span style={{color:"var(--as-text-2)"}}>{r.rate}%</span>{!r.isActive&&<span style={{marginLeft:8,fontSize:12,color:"#b45309"}}>inactive</span>}{company.defaultTaxRateId===r.id&&<span style={{marginLeft:8,fontSize:12,color:"#15803d"}}>default</span>}</div>
+                <div style={{display:"flex",gap:6}}>
+                  <Btn onClick={()=>setTaxForm({id:r.id,name:r.name,rate:String(r.rate)})} variant="ghost" size="sm">Edit</Btn>
+                  <Btn onClick={()=>runTax(()=>saveTaxRate({id:r.id,isActive:!r.isActive}))} variant="ghost" size="sm" disabled={taxBusy}>{r.isActive?"Deactivate":"Activate"}</Btn>
+                  <Btn onClick={()=>{ if(window.confirm("Delete the tax rate \""+r.name+"\"? A rate that is in use can only be deactivated.")) runTax(()=>removeTaxRate(r.id)); }} variant="ghost" size="sm" disabled={taxBusy}>Delete</Btn>
+                </div>
+              </div>))}
+            {!taxForm&&<div style={{marginTop:12}}><Btn onClick={()=>{ setTaxMsg(""); setTaxForm({name:"",rate:""}); }} variant="primary" size="md">Add tax rate</Btn></div>}
+            {taxForm&&(
+              <div style={{marginTop:12,padding:12,border:`1px solid ${C.slate[200]}`,borderRadius:8}}>
+                <div style={{...row2,marginBottom:10}}>
+                  <div><Label>Name</Label><Inp value={taxForm.name} onChange={v=>setTaxForm(f=>({...f,name:v}))} placeholder={tn+" 17%"}/></div>
+                  <div><Label>Rate (percent, 0 to 100)</Label><Inp value={taxForm.rate} onChange={v=>setTaxForm(f=>({...f,rate:v}))} placeholder="17" /></div>
+                </div>
+                <div style={{display:"flex",gap:8}}>
+                  <Btn onClick={async()=>{ const ok=await runTax(()=>saveTaxRate({...(taxForm.id?{id:taxForm.id}:{}),name:taxForm.name.trim(),rate:String(taxForm.rate).trim()})); if(ok) setTaxForm(null); }} variant="primary" size="md" disabled={taxBusy}>{taxForm.id?"Save rate":"Add rate"}</Btn>
+                  <Btn onClick={()=>{ setTaxForm(null); setTaxMsg(""); }} variant="ghost" size="md">Cancel</Btn>
+                </div>
+              </div>)}
+          </div>);
+        })()}
 
         {/* ── BRANDING & PRINT ── */}
         {true && (
