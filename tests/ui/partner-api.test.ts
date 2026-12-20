@@ -59,6 +59,11 @@ describe("form -> partner_save payload", () => {
     const a = toPartnerPayload({ type: "customer", name: "N", area: "" }, areas); expect(a.areaId).toBeNull(); expect("whatsapp" in a).toBe(false);
     const b = toPartnerPayload({ type: "customer", name: "N", whatsapp: "9", notes: "x" }, areas); expect(b).toMatchObject({ whatsapp: "9", notes: "x" });
   });
+  it("the tax number and the exempt flag are sent only when the form has them", () => {
+    const a = toPartnerPayload({ type: "customer", name: "N", taxNo: "NTN-1", taxExempt: true }, areas); expect(a).toMatchObject({ taxNo: "NTN-1", taxExempt: true });
+    const b = toPartnerPayload({ type: "customer", name: "N" }, areas); expect("taxNo" in b).toBe(false); expect("taxExempt" in b).toBe(false);
+    expect(toPartnerPayload({ type: "customer", name: "N", taxNo: "", taxExempt: false }, areas)).toMatchObject({ taxNo: "", taxExempt: false });   // clearing is a value too
+  });
   it("a zero opening balance is sent as 0 (so an old opening balance can be cleared)", () => {
     expect(toPartnerPayload({ id: "X", type: "customer", name: "N", showOpening: true, debit: 0, credit: 0 }, areas).openingBalance).toBe(0);
   });
