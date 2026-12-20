@@ -39,6 +39,8 @@ export function areaIdByName(areas: Rec[], name: string, region?: string): strin
 export type PartyForm = {
   id?: string; type: PartyType; name: string; phone?: string; address?: string; email?: string; area?: string; status?: string;
   creditLimit?: number; priceLevel?: string; whatsapp?: string; notes?: string;
+  /** the party's tax registration number and tax-exempt flag; sent only when the form shows them (the company has tax switched on) */
+  taxNo?: string; taxExempt?: boolean;
   /** only when the form shows the opening balance (a new party, or one without transactions) */
   debit?: number; credit?: number; showOpening?: boolean;
 };
@@ -52,6 +54,8 @@ export function toPartnerPayload(f: PartyForm, areas: Rec[]): Rec {
   if (f.priceLevel) p.priceLevel = f.priceLevel;
   if (f.whatsapp !== undefined) p.whatsapp = f.whatsapp;
   if (f.notes !== undefined) p.notes = f.notes;
+  if (f.taxNo !== undefined) p.taxNo = f.taxNo;
+  if (f.taxExempt !== undefined) p.taxExempt = !!f.taxExempt;
   if (f.showOpening) p.openingBalance = openingToNet(f.debit, f.credit);
   return p;
 }
@@ -63,7 +67,7 @@ export function legacyFromPartner(p: Rec, kind: PartyKind): Rec {
   // same rule as the server's projection: a single-role party carries the net on its own side; a "both" party on the customer side when it owes us, else the supplier side
   const open = cust ? ((p.type === "customer" || net > 0) ? net : 0) : ((p.type === "supplier" || net < 0) ? -net : 0);
   const doc: Rec = { id: p.id, name: p.name, phone: p.phone, address: p.address, email: p.email, area: p.area || "", status: p.status, profileType: p.type,
-    whatsapp: p.whatsapp, notes: p.notes, createdAt: p.createdAt, openingBalance: open };
+    whatsapp: p.whatsapp, notes: p.notes, createdAt: p.createdAt, openingBalance: open, taxNo: p.taxNo || "", taxExempt: !!p.taxExempt };
   if (cust) { doc.creditLimit = num(p.creditLimit); doc.priceLevel = p.priceLevel; if (p.type === "both") doc.linkedSupplierId = p.id; }
   else if (p.type === "both") doc.linkedCustomerId = p.id;
   return doc;
