@@ -69,6 +69,9 @@ Step 8 (reports): tax summary screen from tax_summary(); a tax register (sales a
 Money display: every screen that writes {cur} by hand should use formatMoney (src/lib/tax.ts) when its module moves to the new design.
 TEST RULE (from the 0022 hotfix): run the browser commands with NO table rights (tests/test_no_table_grants.sh); a test that runs as a role with read rights on every table proves nothing about Supabase.
 
+## SERVER-AUTHORITY RULE (owner, 2026-12-20)
+The owner wants a premium, international-level product: whatever does not belong in the browser must not stay there while a module is moved. For every module that moves: (1) the server command validates, computes (money, tax, stock, cost, balances), checks permissions and writes the journal in ONE transaction; (2) the browser only shows, collects input and calls the command (it may compute a preview with the SAME rule, parity-tested against the server, like src/lib/tax.ts); (3) the old browser write path is REMOVED in the same step (no module may keep two ways to change the same data); (4) tests run the browser commands with NO table rights; (5) a module is not finished until it is deployed and the owner has tested it. Tax is computed AFTER the discount (owner decision).
+
 ## DESIGN RULES FROM THE SPEED TEST (2026-12-18)
 1. Take the document number and the journal entry number LAST in a command, right before commit, and keep the command short. One company's commands queue behind the number counter for as long as they hold it (measured: 19 per second per company if a command holds 50 ms, 1,150 per second if it is quick).
 2. Every list is read in pages from the server with keyset paging (date + id), never the whole company. The old whole-company load (`cloud_load`) took 4 s and 51 MB at 100,000 bills and killed the server at 300,000.
