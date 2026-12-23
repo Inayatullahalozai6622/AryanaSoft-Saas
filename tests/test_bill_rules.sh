@@ -29,10 +29,10 @@ expect_no "future date is refused" "$(bill s8 sale 2099-01-01 1 100 100 0 100)" 
 expect_no "broken date is refused" "$(bill s9 sale 'abc' 1 100 100 0 100)" "date"
 expect_no "bill without items is refused" '[{"coll":"bills","id":"e1","op":"put","base":null,"data":{"id":"e1","no":"N-e1","type":"sale","date":"'$TODAY'","items":[],"subTotal":0,"netTotal":0}}]' "at least one item"
 # stock
-$Q -c "insert into cloud_docs(company_id,coll,id,data,rev,chg) values ('$CO','inventory','i1',\$j\${\"id\":\"i1\",\"name\":\"Soap\",\"stock\":5,\"dmgStock\":0}\$j\$::jsonb,1,800001) on conflict (company_id,coll,id) do update set data=excluded.data, rev=1, deleted=false" >/dev/null; pass "stock of 5 is in place (items are added by the server command, see test_items)"
-expect_no "negative stock is refused" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","stock":-1,"dmgStock":0}}]' "negative"
-expect_no "negative damaged stock is refused" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","stock":2,"dmgStock":-3}}]' "negative"
-expect_ok "stock down to exactly zero is fine" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","stock":0,"dmgStock":0}}]'
+$Q -c "insert into cloud_docs(company_id,coll,id,data,rev,chg) values ('$CO','inventory','i1',\$j\${\"id\":\"i1\",\"name\":\"Soap\",\"stock\":5,\"dmgStock\":0,\"openingStock\":100,\"openingCost\":10}\$j\$::jsonb,1,800001) on conflict (company_id,coll,id) do update set data=excluded.data, rev=1, deleted=false" >/dev/null; pass "stock of 5 is in place (items are added by the server command, see test_items)"
+expect_no "negative stock is refused" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","openingStock":100,"openingCost":10,"stock":-1,"dmgStock":0}}]' "negative"
+expect_no "negative damaged stock is refused" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","openingStock":100,"openingCost":10,"stock":2,"dmgStock":-3}}]' "negative"
+expect_ok "stock down to exactly zero is fine" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","openingStock":100,"openingCost":10,"stock":0,"dmgStock":0}}]'
 # closed financial year
 expect_ok "an old bill (2025) before the year is closed" "$(bill old1 sale 2025-06-01 1 100 100 0 100)"
 expect_ok "owner closes year 2025" '[{"coll":"year_closings","id":"y25","op":"put","base":null,"data":{"id":"y25","status":"closed","from":"2025-01-01","to":"2025-12-31"}}]'
@@ -45,7 +45,8 @@ expect_no "editing a bill of a closed day is refused" "$(BASE=1 bill s1 sale $TO
 expect_no "cancelling a bill of a closed day is refused" '[{"coll":"bills","id":"s1","op":"del","base":1}]' "closed day"
 FUT=$(( $(date +%s) * 1000 + 600000 ))
 expect_ok "owner reopens today (blob)" '[{"coll":"day_reopen","id":"__blob__","op":"put","base":null,"data":{"'$TODAY'":'$FUT'}}]'
-expect_ok "editing is allowed while the day is reopened" "$(BASE=1 bill s1 sale $TODAY 3 50 150 10 140)"
+S1REV=$($Q -c "select rev from cloud_docs where company_id='$CO' and coll='bills' and id='s1'")   # the server may have refreshed the cost on the sale line, so the revision moved
+expect_ok "editing is allowed while the day is reopened" "$(BASE=$S1REV bill s1 sale $TODAY 3 50 150 10 140)"
 PAST=$(( $(date +%s) * 1000 - 600000 ))
 expect_ok "reopen time runs out" '[{"coll":"day_reopen","id":"__blob__","op":"put","base":1,"data":{"'$TODAY'":'$PAST'}}]'
 expect_no "editing is refused again after the reopen time ends" "$(BASE=2 bill s1 sale $TODAY 4 50 200 10 190)" "closed day"

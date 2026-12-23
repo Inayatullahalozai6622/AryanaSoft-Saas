@@ -110,8 +110,11 @@ $Q -c "update memberships set perms='{}' where user_id='$S'" >/dev/null
 REV=$(val "select rev from cloud_docs where company_id='$CO' and coll='inventory' and id='$P'")
 FULL=$($Q -c "select data::text from cloud_docs where company_id='$CO' and coll='inventory' and id='$P'")
 NEWDOC=$(echo "$FULL" | python3 -c "import sys,json; d=json.load(sys.stdin); d['stock']=33; d['avgCost']=12.5; d['stockValue']=412.5; d['dmgStock']=1; print(json.dumps(d))")
-R=$(commit "[{\"coll\":\"inventory\",\"id\":\"$P\",\"op\":\"put\",\"base\":$REV,\"data\":$NEWDOC}]"); [[ "$R" != *ERROR* ]] && pass "a stock movement can still save the stock and cost figures from the browser" || fail "stock save: $R"
-is "...and they changed" "$(doc inventory $P stock)|$(doc inventory $P avgCost)" "33|12.5"
+R=$(commit "[{\"coll\":\"inventory\",\"id\":\"$P\",\"op\":\"put\",\"base\":$REV,\"data\":$NEWDOC}]"); [[ "$R" != *ERROR* ]] && pass "the browser may still SEND stock and cost figures (the save is accepted)" || fail "stock save: $R"
+# since 0024 the SERVER decides: whatever the browser sent is replaced by what the item's history says
+is "...but the stock and the cost in the item are the SERVER's (the browser's 33 / 12.5 is not kept)" "$(doc inventory $P stock)|$(doc inventory $P avgCost)" "$(val "select (cloud_fifo_state('$CO','$P'))->>'stock'")|$(val "select (cloud_fifo_state('$CO','$P'))->>'avgCost'")"
+[[ "$(doc inventory $P stock)" != "33" ]] && pass "...(it is really not 33)" || fail "the browser's stock figure was kept"
+is "...and the difference is written to the audit log (what the browser said and what the server computed)" "$(val "select count(*) from audit_log where company_id='$CO' and action='stock.server_override' and detail->>'itemId'='$P' and detail->'figures'->'stock'->>'browser'='33'")" "1"
 BAD=$(echo "$NEWDOC" | python3 -c "import sys,json; d=json.load(sys.stdin); d['name']='Hacked'; print(json.dumps(d))")
 R=$(commit "[{\"coll\":\"inventory\",\"id\":\"$P\",\"op\":\"put\",\"base\":null,\"data\":$BAD}]"); has "the browser can not change an item's name" "$R" "LOCKED"
 BAD=$(echo "$NEWDOC" | python3 -c "import sys,json; d=json.load(sys.stdin); d['salePrice']=1; print(json.dumps(d))")
