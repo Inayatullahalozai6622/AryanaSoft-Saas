@@ -7,7 +7,7 @@ import { navPreset, rangeFromFor, setNavPreset } from "./dashboard.jsx";
 import { genId, isoToLocalDate, todayS } from "./dates-entries.jsx";
 import { ColsMenu, DB, dbBatch, dbTxn, hidePos, useColSet } from "./db.jsx";
 import { STANDARD_UNITS, deleteProduct, listEntries, removeListEntry, renameListEntry, addListEntry, saveProduct, setProductStatus } from "../lib/productApi.ts";
-import { listTaxRates, removeTaxRate, saveTaxRate } from "../lib/tax.ts";
+import { listTaxRates } from "../lib/tax.ts";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";
 import { AUDIT_REASONS, ITEM_LISTS, ListSelect, canEditOpening, fifoAllocCost, fifoItemWorth, fifoNum, fifoPlan, fifoState, invMeta, itemHistory, masterAdd, masterNames, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
@@ -19,27 +19,22 @@ import { playConfirmSound } from "./sounds-discounts.jsx";
 import { Msg, useMsg } from "./toast.jsx";
 import { Btn, Empty, Inp, Label, Modal, PrintBtn, Sel, TD, TR, Tbl } from "./ui-kit.jsx";
 
-// Units added by the shop, and the tax rates (only the Owner can change tax rates; the server checks it)
-function UnitsAndTax({kind}){
-  const [rows,setRows]=useState([]); const [name,setName]=useState(""); const [rate,setRate]=useState(""); const [msg,setMsg]=useState("");
-  const load=async()=>{ if(kind==="unit") setRows(await listEntries("unit"));
-    else { const r=await listTaxRates(); if(r.ok) setRows(r.data.taxRates||[]); else setMsg(r.error); } };
+// Units added by the shop (tax rates are managed in Settings -> Tax)
+function UnitList(){
+  const [rows,setRows]=useState([]); const [name,setName]=useState(""); const [msg,setMsg]=useState("");
+  const load=async()=>setRows(await listEntries("unit"));
   useEffect(()=>{ load(); },[]);
-  const done=r=>{ if(!r.ok){ setMsg(r.error); return; } setName(""); setRate(""); setMsg(""); load(); };
-  const add=async()=>done(kind==="unit" ? await addListEntry("unit",name) : await saveTaxRate({name,rate}));
-  const del=async x=>done(kind==="unit" ? await removeListEntry("unit",x.name) : await removeTaxRate(x.id));
-  const box={height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13};
+  const done=r=>{ if(!r.ok){ setMsg(r.error); return; } setName(""); setMsg(""); load(); };
   return (<div>
     <div style={{display:"flex",gap:8,marginBottom:8}}>
-      <input value={name} onChange={e=>setName(e.target.value)} placeholder={kind==="unit"?"New unit, e.g. Bag":"Tax name, e.g. Sales Tax"} style={{...box,flex:1,minWidth:0}}/>
-      {kind==="tax" && <input value={rate} onChange={e=>setRate(e.target.value)} placeholder="%" type="number" style={{...box,width:80}}/>}
-      <Btn onClick={add}>+ Add</Btn>
+      <input value={name} onChange={e=>setName(e.target.value)} placeholder="New unit, e.g. Bag" style={{height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13,flex:1,minWidth:0}}/>
+      <Btn onClick={async()=>done(await addListEntry("unit",name))}>+ Add</Btn>
     </div>
     {msg && <div style={{fontSize:13,color:C.red[600],marginBottom:8}}>{msg}</div>}
     <div style={{maxHeight:340,overflowY:"auto"}}>
       {rows.map(x=>(<div key={x.id} style={{display:"flex",gap:8,padding:"7px 4px",borderTop:`1px solid ${C.slate[100]}`,fontSize:13,alignItems:"center"}}>
-        <span style={{flex:1,color:"var(--as-text)"}}>{x.name}{kind==="tax"?` (${x.rate}%)`:""}</span>
-        <Btn size="xs" variant="ghost" onClick={()=>del(x)}>Delete</Btn>
+        <span style={{flex:1,color:"var(--as-text)"}}>{x.name}</span>
+        <Btn size="xs" variant="ghost" onClick={async()=>done(await removeListEntry("unit",x.name))}>Delete</Btn>
       </div>))}
     </div>
   </div>);
@@ -66,15 +61,15 @@ function ListManagerModal({onClose,onChanged}){
   };
   const del=async row=>{ const r=await removeListEntry(kind,row.name); setDelId(null); if(!r.ok){ setMsg(r.error); return; } done(); };
   return (
-    <Modal title="Item Lists & Tax Rates" onClose={onClose} width={560}>
+    <Modal title="Item Lists" onClose={onClose} width={560}>
       <div key={tick}>
         <div style={{display:"flex",border:`1px solid ${C.slate[200]}`,borderRadius:6,overflow:"hidden",marginBottom:12,width:"fit-content"}}>
-          {[["category","Categories"],["brand","Brands"],["unit","Units"],["tax","Tax Rates"]].map(([k,l])=>(
+          {[["category","Categories"],["brand","Brands"],["unit","Units"]].map(([k,l])=>(
             <button key={k} onClick={()=>{setKind(k);setMsg("");setEdit(null);setDelId(null);}}
               style={{height:30,padding:"0 16px",border:"none",cursor:"pointer",fontSize:13,fontWeight:kind===k?600:400,
                 background:kind===k?C.indigo[600]:"#fff",color:kind===k?"#fff":C.slate[600]}}>{l}</button>))}
         </div>
-        {other ? <UnitsAndTax key={kind} kind={kind}/> : <>
+        {other ? <UnitList/> : <>
         <div style={{display:"flex",gap:8,marginBottom:6}}>
           <input value={txt} onChange={e=>{setTxt(e.target.value);setMsg("");}} onKeyDown={e=>{ if(e.key==="Enter") add(); }}
             placeholder={`Add a new ${L.label.toLowerCase()}`} style={{flex:1,height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13}}/>
