@@ -238,7 +238,7 @@ export function fifoState(itemId, asOn){
     (b.items||[]).forEach(it=>{
       if(it.itemId!==itemId) return;
       addLot({id:"P|"+b.id,kind:"purchase",srcId:b.id,srcNo:b.no,date:b.date,createdAt:b.createdAt||b.date,
-              qty:fifoNum(it.qty),cost:fifoNum(it.cp ?? it.rate)*factor,expiry:it.expiry||""});
+              qty:fifoNum(it.qty),cost:it.netCost!=null?fifoNum(it.netCost):fifoNum(it.cp ?? it.rate)*factor,expiry:it.expiry||""});
     });
   });
   dasti.filter(d=>d.direction==="in").forEach(d=>
