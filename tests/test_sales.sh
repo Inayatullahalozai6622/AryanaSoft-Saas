@@ -87,6 +87,11 @@ has "off mode: no warning" "$(S "{\"requestId\":\"$(rid)\",$(B 1 0 0)}")" '"warn
 
 before=$(stock $A)
 C(){ as ${2:-$OWNER} "select sale_cancel('$CO','$ID',$1,'customer refused')"; }
+# the old browser path can not change a server bill
+commit(){ as $OWNER "select cloud_commit('$CO', gen_random_uuid(), '$1'::jsonb)"; }
+has "browser can not delete a server bill" "$(commit "[{\"op\":\"del\",\"coll\":\"bills\",\"id\":\"$ID\",\"base\":$(val "select rev from cloud_docs where company_id='$CO' and coll='bills' and id='$ID'")}]")" "SERVER_BILL"
+has "nor change it directly" "$(val "update cloud_docs set data=data || '{\"netTotal\":1}' where company_id='$CO' and coll='bills' and id='$ID'")" "SERVER_BILL"
+
 has "staff without permission can not cancel" "$(C 3 $CASHIER)" "NOT_ALLOWED"
 has "a bill is cancelled" "$(C 3)" "cancelled"
 is "stock comes back" "$(stock $A)" "$((before+2))"
