@@ -80,3 +80,11 @@ Note: companies ki `timezone` setting khaali hai — aaj ki tareekh wale kaam se
 
 ## Agla: Step 5 — Sale bill server par
 Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost, tax, discount, payment aur journal ek hi transaction mein kare; phir edit/cancel; phir screen; purane bills ka import.
+
+## Step 5a — Sale bill ka database aur `sale_create` (2026-12-24) ✅
+- Migration 0028 (live): `sales`, `sale_lines`, `sale_create` — number, stock (minus BLOCK), lots/cost, discount, tax, cash/bank/udhaar, journal; ek hi transaction; `requestId` se double-save band.
+- 815 tests PASS; live checksum match + dry-run (rollback) OK. Screen abhi purana raasta use karti hai.
+- Faislay: negative stock block; phone check jaisa hai; posted bill edit = reversal + nayi entry; cancel = reversal, delete nahi.
+- 5c se pehle baqi: credit limit (warn/block) ka faisla server par; screen se server sale ke baad purane edit/cancel raaste band karna.
+
+## Agla: 5b — sale edit aur cancel
