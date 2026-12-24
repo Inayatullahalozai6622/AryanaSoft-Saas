@@ -88,3 +88,14 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 5c se pehle baqi: credit limit (warn/block) ka faisla server par; screen se server sale ke baad purane edit/cancel raaste band karna.
 
 ## Agla: 5b — sale edit aur cancel
+
+## Step 5b — Sale edit / cancel + udhaar limit (2026-12-24) ✅
+- Migration 0029 (live): `sale_update`, `sale_cancel`, `sale_versions` (purana bill mehfooz), reason aur version lazmi.
+- Edit = purani entry reverse + nayi, number wahi. Cancel = reverse, `cancelled_bills` mein, delete nahi.
+- Band: return wala bill, locked books / band saal / costing change se pehle; cancel "same day" (Payment Options) ke mutabiq.
+- Udhaar limit server par: Settings > Bill Options off / warn / block.
+- 5a ka bug theek: bank balance ab update hota hai.
+- 844 tests PASS; live checksum match + create/edit/cancel dry-run (rollback) OK.
+
+## Agla: 5c — Sale screen ko `sale_create/update/cancel` par lagao
+- serverSale bills par browser ka purana edit/cancel/cloud_commit raasta band karo.
