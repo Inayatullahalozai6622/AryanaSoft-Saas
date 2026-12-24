@@ -71,3 +71,12 @@ Note: companies ki `timezone` setting khaali hai — aaj ki tareekh wale kaam se
 - 860 tests PASS, build OK, import dry-run (rollback) OK. Screens browser mein click karke abhi test nahi huin.
 - **Deploy ke foran baad:** har company ke liye `products_import_legacy(company)` chalao, phir screens check karo.
 - Phir 4c-3: purani `item_*` commands hatao. Timezone setting bhi set karni hai.
+
+## Step 4c-3 — Purani item commands hata di (2026-12-24) ✅
+- 4c-2 deploy ho chuka, import chala (6/6 items), timezone sab companies par Asia/Kabul.
+- Migration 0027 (live): `item_*` commands hata di gayin. `tests/test_items.sh` hata diya (repo se bhi delete karein).
+- Items lists se extra Tax tab hataya; tax rates sirf Settings → Tax mein. 791 tests PASS, build OK.
+- Note: bills par tax abhi lagta nahi.
+
+## Agla: Step 5 — Sale bill server par
+Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost, tax, discount, payment aur journal ek hi transaction mein kare; phir edit/cancel; phir screen; purane bills ka import.
