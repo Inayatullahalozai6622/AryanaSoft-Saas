@@ -335,6 +335,7 @@ export function buildBillReceiptHTML(b, kind){
         <div class="p-box-row"><span>SubTotal:</span><span>${cur} ${fmtAmt(b.subTotal||0)}</span></div>
         ${(b.discAmt||0)>0?`<div class="p-box-row"><span>Discount:</span><span>${cur} ${fmtAmt(b.discAmt)}</span></div>`:""}
         ${(b.extraCharges||0)>0?`<div class="p-box-row"><span>Delivery / Extra:</span><span>${cur} ${fmtAmt(b.extraCharges)}</span></div>`:""}
+        ${(b.taxAmt||0)>0?`<div class="p-box-row"><span>${b.pricesIncludeTax?"Tax (included):":"Tax:"}</span><span>${cur} ${fmtAmt(b.taxAmt)}</span></div>`:""}
         <div class="p-box-row"><span>Net Amount:</span><span>${cur} ${fmtAmt(b.netTotal||0)}</span></div>
         <div class="p-box-row"><span>Paid Amount:</span><span>${cur} ${fmtAmt(effectivePaid)}</span></div>
         <div class="p-box-row"><span>Invoice Balance:</span><span>${fmtSigned(invoiceBalance)}</span></div>

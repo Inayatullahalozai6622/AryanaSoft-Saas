@@ -1,17 +1,16 @@
 // AryanaSoft: module "sale-bill" (auto-split from the original single file; code unchanged)
 
-import { afterSave } from "../lib/sync.ts";
+import { createSale, money, useSaleTax } from "../lib/saleApi.ts";
 import { useSaving } from "./save-gate.jsx";
 import { Printer } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HeldBillsModal, PayFields, PrintToggle, amtNum, cleanSplits, r2, splitCheck, splitsFromSnap, splitsTotal } from "./bill-common.jsx";
 import { normPartyName } from "./customers.jsx";
 import { navPreset } from "./dashboard.jsx";
-import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
-import { DB, dbTxn } from "./db.jsx";
+import { SoaDate, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
+import { DB } from "./db.jsx";
 import { savePartner, legacyFromPartner } from "../lib/partnerApi.ts";
 import { AMT_MAX, PName, fmtAmt } from "./format-utils.jsx";
-import { fifoPlan, recomputeItemCost, saleBillStockOut } from "./inventory-core.jsx";
 import { findItemByCode } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
 import { calcCustomerDisplayBalance } from "./ledger.jsx";
@@ -130,11 +129,13 @@ export function NewBillModule({navigate}){
   useEffect(()=>{ if(!okMsg) return; const t=setTimeout(()=>setOkMsg(""),5000); return ()=>clearTimeout(t); },[okMsg]);
 
   // Calculations — all derived, no manual netPaid
-  const subTotal=cart.reduce((s,r)=>s+r.amount,0);
+  const saleTax=useSaleTax(DB.getObj("company"), DB.get("inventory"));
+  const subTotal=money(cart.reduce((s,r)=>s+money(r.amount),0));
   const dv      =parseFloat(discVal)||0;
   const discAmt =Math.max(0,Math.min(subTotal,discType==="pct"?subTotal*dv/100:dv));   // never more than the sub total, never negative
   const extra   =opts.extraCharges?amtNum(extraAmt):0;
-  const netTotal=Math.max(0,subTotal-discAmt)+extra;
+  const taxNow  =saleTax(cart,discAmt);
+  const netTotal=money(Math.max(0,subTotal-money(discAmt))+extra+taxNow.added);
   const cash    =parseFloat(cashAmt)||0;
   const bank    =splitsTotal(bankSplits);
   const netPaid =r2(cash+bank);
@@ -360,25 +361,35 @@ export function NewBillModule({navigate}){
   },[cart,custSearch,discType,discVal,extraAmt,cashAmt,bankSplits,comments,returnCash]);
 
   const quickRef=useRef(null);   // a customer typed into the bill is created by the SERVER first; the bill then uses the id the server gave
+  const reqRef=useRef(null);     // the same bill sent twice (double click, lost answer) makes ONE bill on the server
+  const savedRef=useRef(null);
   const submitBill=async()=>{
     if(subRef.current) return; subRef.current=true;
-    let done=false;
     try{
-      let r=dbTxn(()=>submitBillCore());
-      if(r==="NEED_PARTY"){
+      let sale=submitBillCore();
+      if(sale==="NEED_PARTY"){
         const q=await savePartner({type:"customer",name:custSearch.trim(),phone:custPhoneRef.current,address:custAddressRef.current,area:custArea,status:"active",creditLimit:0});
-        if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+        if(!q.ok){ setErrMsg(q.error); return; }
         quickRef.current={key:custSearch.trim()+"|"+custPhoneRef.current,party:legacyFromPartner(q.data.partner,"customer")};
-        r=dbTxn(()=>submitBillCore());
+        sale=submitBillCore();
       }
-      done=r===true;
-      if(done) quickRef.current=null;
+      if(!sale||sale==="NEED_PARTY") return;
+      const key=JSON.stringify(sale);
+      if(!reqRef.current||reqRef.current.key!==key) reqRef.current={key,id:crypto.randomUUID()};
+      const res=await createSale({...sale,requestId:reqRef.current.id});
+      if(!res.ok){ setErrMsg(res.error); return; }
+      reqRef.current=null; quickRef.current=null;
+      const bill=res.data.bill||(DB.get("bills")||[]).find(b=>b.id===res.data.id);
+      savedRef.current=bill;
+      if(bill&&printSize&&printSize!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"sale"), printSize); }
+      playConfirmSound();
+      autoDraftClear("sale");
+      const warn=res.data.warning?` · ${res.data.warning}`:"";
+      if(opts.afterSave==="new"||opts.saleStyle==="pos"){ resetForm(); setOkMsg(`Bill ${res.data.no} saved · ${cur} ${fmtAmt(res.data.total)}${warn}`); }
+      else { setErrMsg("");setSuccessMsg(true); }
     }
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
-    finally {
-      if(done){ afterSave(()=>{ subRef.current=false; }); setTimeout(()=>{ subRef.current=false; },30000); }   // released once the server has confirmed
-      else setTimeout(()=>{ subRef.current=false; },0);
-    }
+    finally { subRef.current=false; }
   };
   const submitBillCore=()=>{
     if(cart.length===0){setErrMsg("Add at least one item.");return;}
@@ -397,20 +408,14 @@ export function NewBillModule({navigate}){
     if(opts.creditLimitMode==="block" && limitHit){
       setErrMsg(`Credit limit exceeded. Limit ${cur} ${fmtAmt(stats.creditLimit)}, balance after this bill ${cur} ${fmtAmt(stats.finalOutstanding)}. Receive more payment or reduce the credit.`); return;
     }
-    // Stock re-validate on submit + choose the FIFO lots each line will take from (oldest first)
-    const billCreatedAt=new Date().toISOString();
-    const lotPlans={};
+    // a quick stock check for the user; the server checks again and never lets stock go below zero
     for(const r of cart){
       const inv=getItems().find(i=>i.id===r.itemId);
       if(!inv||(r.dmg?(inv.dmgStock||0):(inv.stock||0))<r.qty){
         setErrMsg(`"${r.name}" quantity exceeds available ${r.dmg?"damaged ":""}stock.`);return;
       }
-      const p=fifoPlan({itemId:r.itemId,qty:r.qty,cutoff:billCreatedAt,oldAlloc:[],dmg:!!r.dmg});
-      if(!p.ok){ setErrMsg(`"${r.name}" — only ${p.available} available in stock lots.`);return; }
-      lotPlans[r.rowId]=p;
     }
     { const se=soaDateErr(soaDate,"sale",selCust?.id); if(se){setErrMsg(se);return;} }
-    const billNo=nextBillNo(),billId=genId(),today=todayS();
     let customerId="walk-in",customerName=custSearch.trim()||"Walk In Customer";
     if(isNewCust&&custSearch.trim()){
       // New customer: the server creates it (and checks name / phone duplicates, area, permission) before the bill is saved
@@ -418,48 +423,13 @@ export function NewBillModule({navigate}){
       customerId=quickRef.current.party.id;customerName=quickRef.current.party.name;
     }else if(selCust){customerId=selCust.id;customerName=selCust.name;}
 
-    const bill={id:billId,no:billNo,type:"sale",customerId,customerName,
-      phone:custPhoneRef.current,address:custAddressRef.current,area:custArea,
-      items:cart.map(r=>({itemId:r.itemId,name:r.name,qty:r.qty,rate:r.rate,disc:r.disc,
-        cp:lotPlans[r.rowId].cost,lots:lotPlans[r.rowId].lots,amount:r.amount,...(r.dmg?{dmg:true}:{})})),
-      subTotal,discType,discVal:dv,discAmt,...(extra>0?{extraCharges:extra}:{}),netTotal,netPaid,splitEnabled,
-      cashAmt:cash,bankAmt:bank,bankId:selBankId,bankSplits:cleanSplits(bankSplits),returnCash,remaining,
-      comments,printSize,date:today,createdAt:billCreatedAt,
+    return {customerId,customerName,phone:custPhoneRef.current,address:custAddressRef.current,area:custArea,
+      items:cart.map(r=>({itemId:r.itemId,qty:r.qty,rate:r.rate,disc:r.disc||0,...(r.dmg?{dmg:true}:{})})),
+      discType,discVal:dv,extra,cash:money(cash),banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
+      returnCash,comments,printSize,
+      ...(fromQuotationId?{quotationId:fromQuotationId}:{}),
       ...(soaDate&&soaDateAllowed()?{soaDate}:{}),
       ...(opts.dueDate&&dueDate&&remaining>0?{dueDate}:{})};
-    const bills=DB.get("bills");bills.push(bill);DB.set("bills",bills);
-
-    // If this bill originated from a quotation, mark it converted now (not before)
-    if(fromQuotationId){
-      const qs = DB.get("quotations")||[];
-      const qi = qs.findIndex(q=>q.id===fromQuotationId);
-      if(qi!==-1){ qs[qi].status="converted"; qs[qi].convertedBillId=billId; DB.set("quotations",qs); }
-    }
-
-    // Stock OUT
-    cart.forEach(r=>{ if(!r.dmg) saleBillStockOut(r.itemId,r.qty,billId,billNo,today); });
-    [...new Set(cart.map(r=>r.itemId))].forEach(id=>recomputeItemCost(id));
-    const ref=`sale-${billId}`;
-
-    // Cashbook + Bank — auto entries
-    if(cash>0)cashbookEntry({type:"in",amount:cash,ref,date:today,
-      transaction:"Received from Customer",detail:`${customerName} — #${billNo}${bank>0?" (Cash)":""}`,note:comments});
-    cleanSplits(bankSplits).forEach(r=>bankEntry({bankId:r.bankId,type:"in",amount:r.amount,ref,date:today,
-      transaction:"Received from Customer",detail:`${customerName} — #${billNo} (${(allBanks.find(b=>b.id===r.bankId)||{}).name||"Bank"})`,note:comments}));
-    if(returnCash&&netPaid>netTotal){
-      cashbookEntry({type:"out",amount:netPaid-netTotal,ref:`ret-${billId}`,date:today,
-        transaction:"Cash Return to Customer",detail:`${customerName} — #${billNo}`,note:"Change returned"});
-    }
-    // NOTE: No manual customer.balance update — calcSOABalance() reads from bills directly
-    // Sound, printing, animation and clearing the form happen only AFTER the server has accepted the bill
-    afterSave(()=>{
-      if(printSize && printSize!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"sale"), printSize); }
-      playConfirmSound();
-      autoDraftClear("sale");
-      if(opts.afterSave==="new"||opts.saleStyle==="pos"){ resetForm(); setOkMsg(`Bill ${billNo} saved · ${cur} ${fmtAmt(netTotal)}`); }
-      else { setErrMsg("");setSuccessMsg(true); }
-    });
-    return true;
   };
 
   // ══════════════ QUICK POS (v124) — same state, same submitBill; only the screen is different ══════════════
@@ -496,7 +466,7 @@ export function NewBillModule({navigate}){
 
   // Success screen
   if(successMsg){
-    const lb=DB.get("bills").filter(b=>b.type==="sale").slice(-1)[0];
+    const lb=savedRef.current;
     return(
       <div className="mod" style={{display:"flex",flexDirection:"column",
         alignItems:"center",justifyContent:"center",height:"60vh",gap:14}}>
@@ -1014,6 +984,10 @@ export function NewBillModule({navigate}){
                     <span style={{fontSize:13,color:"var(--as-text-2)"}}>Delivery / Extra:</span>
                     <input value={extraAmt} type="number" min={0} placeholder="0" onKeyDown={numOnly} onChange={e=>setExtraAmt(e.target.value)}
                       style={{width:90,height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
+                  </div>)}
+                {taxNow.tax>0&&(
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"var(--as-text-2)",marginBottom:4}}>
+                    <span>{taxNow.added>0?"Tax:":"Tax (in price):"}</span><span>{cur} {fmtAmt(taxNow.tax)}</span>
                   </div>)}
                 <div style={{display:"flex",justifyContent:"space-between",
                   padding:modern?"3px 0 2px":"6px 0",borderTop:`1px solid ${C.slate[100]}`}}>

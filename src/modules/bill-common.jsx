@@ -1,5 +1,6 @@
 // AryanaSoft: module "bill-common" (auto-split from the original single file; code unchanged)
 
+import { cancelSale, useSaleVersion } from "../lib/saleApi.ts";
 import { afterSave } from "../lib/sync.ts";
 import { useSaving } from "./save-gate.jsx";
 import { Printer } from "lucide-react";
@@ -22,6 +23,7 @@ export function cancelBillCore0(billId,reason){
   if(rs.length<3) return "Please write the reason for cancelling this bill.";
   const all=DB.get("bills")||[]; const bill=all.find(b=>b.id===billId);
   if(!bill) return "Bill not found.";
+  if(bill.serverSale) return "This bill can only be cancelled from the Bills Record.";
   { const dm=cancelDayMsg(bill.date); if(dm) return dm; }
   const isSale=bill.type==="sale";
   const lm=costLockMsg(bill.date); if(lm) return lm;
@@ -95,7 +97,15 @@ export function CancelBillModal({bill,cur,onClose,onDone}){
   const saving=useSaving();
   const [reason,setReason]=useState(""); const [err,setErr]=useState("");
   const isSale=bill.type==="sale";
-  const go=()=>{ const e=cancelBillCore(bill.id,reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
+  const version=useSaleVersion(bill);
+  const go=async()=>{
+    if(bill.serverSale){
+      if(!version){ setErr("The server has not answered yet. Please try again."); return; }
+      const r=await cancelSale(bill.id,version,reason);
+      if(!r.ok){ setErr(r.error); return; }
+      playConfirmSound(); onDone(); return;
+    }
+    const e=cancelBillCore(bill.id,reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
   return (
     <Modal title={`Cancel ${isSale?"Sale":"Purchase"} Bill ${bill.no}`} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>
