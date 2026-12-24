@@ -49,3 +49,17 @@ Rule for "module complete": prompt bugs fixed, server rules, confirm-before-succ
 - Double-entry accounting: **DECISION CHANGED 2026-12-17 (owner approved, all data is demo)**: the journal (0017) is the foundation and every new server command posts into it from the start. No shadow mode; the old browser accounting is replaced module by module. See HANDOVER "OWNER DECISION 2026-12-17".
 - 2026-12-11 LESSON: 0010 replaces cloud_commit, which calls the return rules of 0009. Running 0010 on a database where 0009 was never run made EVERY save fail ("function cloud_validate_return ... does not exist"). Fix: `supabase/RUN_THIS_IN_SUPABASE_0009_and_0010.sql` (0009 + 0010 in one file, safe to run twice); 0010 now stops with a clear message if 0009 is missing. Rule from now on: before giving a migration, list which earlier migrations it needs, and give the owner a one-line check query for them.
 - **RULE (owner, 2026-12-12): the browser keeps NO business logic and NO business data of its own.** Every business action is a server command (validation, calculation, numbering, cash/bank/stock effects, permission, audit, one transaction; the screen shows success only after the server answers). Every read comes from the server. Only what the server cannot do stays in the browser: drawing the screens, form drafts, printing / PDF, sounds and animations, display preferences (the DEVICE_ONLY_KEYS). Each converted module also gets its collections LOCKED on the server (cloud_commit refuses direct browser writes to them), so no browser path is left. Reads: today the screens still read an in-memory copy loaded from the server; moving every screen to server queries (lists, search, pages, reports) is part of converting each module.
+
+## Step 4c-1 — Items master ka database aur server commands (2026-12-24) ✅
+- Migration `supabase/migrations/20261225000025_products.sql`: `products`, `product_lists` (category/brand/unit), har item ka tax rate, opening stock journal mein (Dr Stock / Cr Owner Capital; correction = reverse + nayi entry).
+- Commands: `product_save`, `product_set_status`, `product_delete`, `product_update_prices`, `product_list_save/remove`, `product_page` (50-50 ke pages), `products_import_legacy` (sirf server se).
+- Har command purane documents bhi likhti hai, is liye mojooda screens aur cost engine chalte rahenge.
+- Test: `tests/test_products.sh`; poora suite 857 PASS. Live apply + function checksum match + import dry-run (rollback) OK.
+- **Abhi screens purani `item_*` commands hi use karti hain.** Live tables khaali hain.
+
+## Agla: Step 4c-2
+1. Items screens (aur purchase bill ka price update) ko `product_*` commands par lagao, tax rate / units / brands ke fields ke sath.
+2. Deploy ke BAAD har company ke liye `products_import_legacy(company)` ek baar chalao (pehle nahi).
+3. Phir 4c-3: purani `item_*` commands hatao.
+
+Note: companies ki `timezone` setting khaali hai — aaj ki tareekh wale kaam se pehle set karni chahiye.
