@@ -63,3 +63,11 @@ Rule for "module complete": prompt bugs fixed, server rules, confirm-before-succ
 3. Phir 4c-3: purani `item_*` commands hatao.
 
 Note: companies ki `timezone` setting khaali hai — aaj ki tareekh wale kaam se pehle set karni chahiye.
+
+## Step 4c-2 — Items screens server commands par (2026-12-24) ✅ (deploy aur import baqi)
+- `src/lib/productApi.ts` naya; Items form/list/delete aur Purchase Bill ab `product_*` commands use karte hain.
+- Item form mein Tax Rate; "Item Lists & Tax Rates" mein Units aur Tax Rates tabs.
+- Migration 0026 (live): `products_import_legacy` dobara chalana mehfooz hai (sirf missing items).
+- 860 tests PASS, build OK, import dry-run (rollback) OK. Screens browser mein click karke abhi test nahi huin.
+- **Deploy ke foran baad:** har company ke liye `products_import_legacy(company)` chalao, phir screens check karo.
+- Phir 4c-3: purani `item_*` commands hatao. Timezone setting bhi set karni hai.
