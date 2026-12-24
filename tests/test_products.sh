@@ -71,6 +71,10 @@ has "staff without permission can not delete" "$(as $CASHIER "select product_del
 has "the browser can not write the table" "$(as $OWNER "update products set sale_price=1")" "permission denied"
 has "the browser can not run the import" "$(as $OWNER "select products_import_legacy('$CO')")" "permission denied"
 
+# the item form sends numbers
+has "the form payload saves" "$(PS '{"name":"Form Item","code":"","category":"","brand":"","unit":"Pcs","status":"active","taxRateId":"","salePrice":12.5,"wholesalePrice":0,"specialPrice":0,"lowAlert":0,"location":"","description":"","maxLevel":0,"trackExpiry":false,"purchasePrice":10,"openingStock":0,"openingExpiry":""}')" '"product"'
+has "an empty sale price is refused for a new item" "$(PS '{"name":"No Price","purchasePrice":1,"salePrice":null}')" "Sale price required"
+
 # ---------- import of old items
 $Q -c "delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'; truncate journal_lines, journal_entries; delete from cloud_docs where company_id='$CO' and coll in ('inventory','stock_movements','dasti');
 insert into cloud_docs (company_id,coll,id,data,chg) values
@@ -84,7 +88,9 @@ is "stock figures are untouched" "$(d short123 stock)/$(d short123 stockValue)" 
 is "only real opening stock goes to the books" "$(stockacc)" "500.00"
 has "clashes are reported" "$R" "already used"
 is "an unknown old unit is kept" "$(val "select count(*) from product_lists where company_id='$CO' and kind='unit' and name='Roll'")" "1"
-has "import runs once" "$(val "select products_import_legacy('$CO')")" "ALREADY_IMPORTED"
+is "running the import again adds nothing" "$(val "select products_import_legacy('$CO')->>'items'")" "0"
+$Q -c "insert into cloud_docs (company_id,coll,id,data,chg) values ('$CO','inventory','late-4','{\"id\":\"late-4\",\"name\":\"Late Item\",\"salePrice\":5}',1)" >/dev/null
+is "...and later only the missing item" "$(val "select products_import_legacy('$CO')->>'items'")" "1"
 is "trial balance stays balanced" "$(as $OWNER "select trial_balance('$CO')->>'balanced'")" "true"
 # leave no rows behind for the next test files
 $Q -c "delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'; delete from tax_rates where company_id='$CO'; truncate journal_lines, journal_entries; delete from doc_counters where key='journal'; delete from cloud_docs where company_id='$CO' and coll in ('inventory','stock_movements','item_categories','item_brands','price_history','dasti')" >/dev/null
