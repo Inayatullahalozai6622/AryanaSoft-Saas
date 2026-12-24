@@ -1,9 +1,9 @@
 // AryanaSoft: module "inventory-core" (auto-split from the original single file; code unchanged)
 
+import { addListEntry } from "../lib/productApi.ts";
 import { useState } from "react";
 import { genId, isoToLocalDate, todayS } from "./dates-entries.jsx";
 import { DB, __set__dbCache, _dbCache, dbLoad, dbSave } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
 import { fmtDate } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
 
@@ -747,7 +747,7 @@ export function masterNames(kind){
 export async function masterAdd(kind,name){
   const L=ITEM_LISTS[kind], v=String(name||"").trim().replace(/\s+/g," ");
   if(!v) return {ok:false,error:`Enter a ${L.label.toLowerCase()} name.`};
-  const r=await runCommand("item_list_save",{p_kind:kind,p_name:v});
+  const r=await addListEntry(kind,v);
   if(!r.ok){ const m=/^"(.*)" already exists\.$/.exec(r.error); return m?{ok:false,error:r.error,name:m[1]}:{ok:false,error:r.error}; }
   return {ok:true,name:r.data.entry.name};
 }

@@ -1,5 +1,6 @@
 // AryanaSoft: module "purchase-bill" (auto-split from the original single file; code unchanged)
 
+import { saveProduct, updatePrices } from "../lib/productApi.ts";
 import { afterSave } from "../lib/sync.ts";
 import { useSaving } from "./save-gate.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -8,7 +9,6 @@ import { normPartyName } from "./customers.jsx";
 import { navPreset } from "./dashboard.jsx";
 import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { DB, byStamp, dbTxn } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
 import { savePartner, legacyFromPartner } from "../lib/partnerApi.ts";
 import { AMT_MAX, PName, fmtAmt, fmtDate, round2 } from "./format-utils.jsx";
 import { lastPurchaseRate, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
@@ -349,7 +349,7 @@ export function PurchaseBillModule({navigate}){
         } else {
           for(const row of cart.filter(x=>x.isNew&&!quickItemsRef.current[x.rowId])){
             const pp=parseFloat(row.pp)||0, rp=parseFloat(row.rp)||0, ls=parseInt(row.ls)||0;
-            const q=await runCommand("item_save",{p_item:{name:row.name,purchasePrice:pp,salePrice:rp||pp,lowAlert:ls,trackExpiry:!!row.expiry,source:"Purchase Bill"}});
+            const q=await saveProduct({name:row.name,purchasePrice:pp,salePrice:rp||pp,lowAlert:ls,trackExpiry:!!row.expiry,source:"Purchase Bill"});
             if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
             quickItemsRef.current[row.rowId]=q.data.item;
           }
@@ -472,7 +472,7 @@ export function PurchaseBillModule({navigate}){
     afterSave(()=>{
       // the bill was accepted: the server now updates the sale price / low alert of the items on it (and writes the price history)
       if(priceUpdatesRef.current.length){ const u=priceUpdatesRef.current; priceUpdatesRef.current=[];
-        runCommand("item_update_prices",{p_updates:u,p_source:"Purchase Bill",p_source_no:billNo}).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } }); }
+        updatePrices(u,"Purchase Bill",billNo).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } }); }
       if(printOpt && printOpt!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"purchase"), printOpt); }
       playConfirmSound();
       autoDraftClear("purchase");

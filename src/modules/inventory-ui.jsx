@@ -6,7 +6,8 @@ import { BillDetailPage } from "./customer-soa.jsx";
 import { navPreset, rangeFromFor, setNavPreset } from "./dashboard.jsx";
 import { genId, isoToLocalDate, todayS } from "./dates-entries.jsx";
 import { ColsMenu, DB, dbBatch, dbTxn, hidePos, useColSet } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
+import { STANDARD_UNITS, deleteProduct, listEntries, removeListEntry, renameListEntry, addListEntry, saveProduct, setProductStatus } from "../lib/productApi.ts";
+import { listTaxRates, removeTaxRate, saveTaxRate } from "../lib/tax.ts";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";
 import { AUDIT_REASONS, ITEM_LISTS, ListSelect, canEditOpening, fifoAllocCost, fifoItemWorth, fifoNum, fifoPlan, fifoState, invMeta, itemHistory, masterAdd, masterNames, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
@@ -18,6 +19,32 @@ import { playConfirmSound } from "./sounds-discounts.jsx";
 import { Msg, useMsg } from "./toast.jsx";
 import { Btn, Empty, Inp, Label, Modal, PrintBtn, Sel, TD, TR, Tbl } from "./ui-kit.jsx";
 
+// Units added by the shop, and the tax rates (only the Owner can change tax rates; the server checks it)
+function UnitsAndTax({kind}){
+  const [rows,setRows]=useState([]); const [name,setName]=useState(""); const [rate,setRate]=useState(""); const [msg,setMsg]=useState("");
+  const load=async()=>{ if(kind==="unit") setRows(await listEntries("unit"));
+    else { const r=await listTaxRates(); if(r.ok) setRows(r.data.taxRates||[]); else setMsg(r.error); } };
+  useEffect(()=>{ load(); },[]);
+  const done=r=>{ if(!r.ok){ setMsg(r.error); return; } setName(""); setRate(""); setMsg(""); load(); };
+  const add=async()=>done(kind==="unit" ? await addListEntry("unit",name) : await saveTaxRate({name,rate}));
+  const del=async x=>done(kind==="unit" ? await removeListEntry("unit",x.name) : await removeTaxRate(x.id));
+  const box={height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13};
+  return (<div>
+    <div style={{display:"flex",gap:8,marginBottom:8}}>
+      <input value={name} onChange={e=>setName(e.target.value)} placeholder={kind==="unit"?"New unit, e.g. Bag":"Tax name, e.g. Sales Tax"} style={{...box,flex:1,minWidth:0}}/>
+      {kind==="tax" && <input value={rate} onChange={e=>setRate(e.target.value)} placeholder="%" type="number" style={{...box,width:80}}/>}
+      <Btn onClick={add}>+ Add</Btn>
+    </div>
+    {msg && <div style={{fontSize:13,color:C.red[600],marginBottom:8}}>{msg}</div>}
+    <div style={{maxHeight:340,overflowY:"auto"}}>
+      {rows.map(x=>(<div key={x.id} style={{display:"flex",gap:8,padding:"7px 4px",borderTop:`1px solid ${C.slate[100]}`,fontSize:13,alignItems:"center"}}>
+        <span style={{flex:1,color:"var(--as-text)"}}>{x.name}{kind==="tax"?` (${x.rate}%)`:""}</span>
+        <Btn size="xs" variant="ghost" onClick={()=>del(x)}>Delete</Btn>
+      </div>))}
+    </div>
+  </div>);
+}
+
 // Manage the Category and Brand lists (add, rename, delete when unused)
 function ListManagerModal({onClose,onChanged}){
   const [kind,setKind]=useState("category");
@@ -25,8 +52,8 @@ function ListManagerModal({onClose,onChanged}){
   const [txt,setTxt]=useState(""); const [msg,setMsg]=useState("");
   const [edit,setEdit]=useState(null);              // {id,name}
   const [delId,setDelId]=useState(null);
-  const L=ITEM_LISTS[kind];
-  const rows=(()=>{ masterNames(kind); const items=DB.get("inventory")||[];
+  const L=ITEM_LISTS[kind]||ITEM_LISTS.category, other=!ITEM_LISTS[kind];
+  const rows=(()=>{ if(other) return []; masterNames(kind); const items=DB.get("inventory")||[];
     return (DB.get(L.key)||[]).map(x=>({...x,count:items.filter(i=>normItemName(i[L.field])===normItemName(x.name)).length}))
       .sort((a,b)=>a.name.localeCompare(b.name)); })();
   const done=()=>{ setTick(t=>t+1); onChanged&&onChanged(); };
@@ -34,19 +61,20 @@ function ListManagerModal({onClose,onChanged}){
   // the server renames the entry and every item that uses it, together or not at all
   const rename=async()=>{
     const v=String(edit.name||"").trim().replace(/\s+/g," "); if(!v){ setMsg("Name cannot be empty."); return; }
-    const r=await runCommand("item_list_save",{p_kind:kind,p_name:v,p_id:edit.id}); if(!r.ok){ setMsg(r.error); return; }
+    const r=await renameListEntry(kind,edit.old,v); if(!r.ok){ setMsg(r.error); return; }
     setEdit(null); setMsg(""); done();
   };
-  const del=async row=>{ const r=await runCommand("item_list_delete",{p_kind:kind,p_id:row.id}); setDelId(null); if(!r.ok){ setMsg(r.error); return; } done(); };
+  const del=async row=>{ const r=await removeListEntry(kind,row.name); setDelId(null); if(!r.ok){ setMsg(r.error); return; } done(); };
   return (
-    <Modal title="Categories & Brands" onClose={onClose} width={560}>
+    <Modal title="Item Lists & Tax Rates" onClose={onClose} width={560}>
       <div key={tick}>
         <div style={{display:"flex",border:`1px solid ${C.slate[200]}`,borderRadius:6,overflow:"hidden",marginBottom:12,width:"fit-content"}}>
-          {[["category","Categories"],["brand","Brands"]].map(([k,l])=>(
+          {[["category","Categories"],["brand","Brands"],["unit","Units"],["tax","Tax Rates"]].map(([k,l])=>(
             <button key={k} onClick={()=>{setKind(k);setMsg("");setEdit(null);setDelId(null);}}
               style={{height:30,padding:"0 16px",border:"none",cursor:"pointer",fontSize:13,fontWeight:kind===k?600:400,
                 background:kind===k?C.indigo[600]:"#fff",color:kind===k?"#fff":C.slate[600]}}>{l}</button>))}
         </div>
+        {other ? <UnitsAndTax key={kind} kind={kind}/> : <>
         <div style={{display:"flex",gap:8,marginBottom:6}}>
           <input value={txt} onChange={e=>{setTxt(e.target.value);setMsg("");}} onKeyDown={e=>{ if(e.key==="Enter") add(); }}
             placeholder={`Add a new ${L.label.toLowerCase()}`} style={{flex:1,height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13}}/>
@@ -64,7 +92,7 @@ function ListManagerModal({onClose,onChanged}){
                 </>) : (<>
                   <span style={{flex:1,fontSize:13,color:"var(--as-text)",fontWeight:500}}>{r.name}</span>
                   <span style={{fontSize:12.5,color:"var(--as-text-3)"}}>{r.count} item{r.count===1?"":"s"}</span>
-                  <Btn size="xs" variant="ghost" onClick={()=>{setEdit({id:r.id,name:r.name});setMsg("");setDelId(null);}}>Rename</Btn>
+                  <Btn size="xs" variant="ghost" onClick={()=>{setEdit({id:r.id,name:r.name,old:r.name});setMsg("");setDelId(null);}}>Rename</Btn>
                   {delId===r.id
                     ? <Btn size="xs" variant="danger" onClick={()=>del(r)}>Confirm</Btn>
                     : ((!CUR_ID||actionLevel("Delete")===true) && <Btn size="xs" variant="ghost" disabled={r.count>0} onClick={()=>setDelId(r.id)}>Delete</Btn>)}
@@ -72,6 +100,7 @@ function ListManagerModal({onClose,onChanged}){
               </div>))}
         </div>
         <div style={{fontSize:12.5,color:"var(--as-text-3)",marginTop:8}}>Renaming updates every item that uses the name. A name used by items cannot be deleted.</div>
+        </>}
       </div>
     </Modal>);
 }
@@ -82,8 +111,8 @@ function ItemDeleteModal({item,onClose,onDone}){
   const h=itemHistory(item.id);
   // the server decides: an item with transactions can only be made inactive; an unused item is deleted with its opening-stock entry
   const [busy,setBusy]=useState(false); const [msg,setMsg]=useState("");
-  const makeInactive=async()=>{ if(busy) return; setBusy(true); const r=await runCommand("item_deactivate",{p_id:item.id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
-  const doDelete=async()=>{ if(busy) return; setBusy(true); const r=await runCommand("item_delete",{p_id:item.id}); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
+  const makeInactive=async()=>{ if(busy) return; setBusy(true); const r=await setProductStatus(item.id,"inactive"); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
+  const doDelete=async()=>{ if(busy) return; setBusy(true); const r=await deleteProduct(item.id); setBusy(false); if(!r.ok){ setMsg(r.error); return; } onDone(); };
   return (
     <Modal title={h.total>0?"Item has history":"Delete item"} onClose={onClose} width={460}>
       {msg && <div style={{color:"#dc2626",fontSize:12.5,marginBottom:10}}>{msg}</div>}
@@ -756,7 +785,14 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
   const [status, setStatus] = useState(editItem?.status || "active");
   const [err,    setErr]    = useState("");
 
-  const UNITS = ["Pcs","Kg","Box","Liter","Meter","Dozen","Pack","Set","Ton","Gram"];
+  // units and tax rates come from the server
+  const [units,setUnits] = useState(()=>[...new Set([...STANDARD_UNITS, unit])]);
+  const [taxRateId,setTaxRateId] = useState(editItem?.taxRateId || "");
+  const [taxRates,setTaxRates] = useState([]);
+  useEffect(()=>{ let on=true;
+    listEntries("unit").then(l=>{ if(on) setUnits(u=>[...new Set([...u, ...l.map(x=>x.name)])]); });
+    listTaxRates().then(r=>{ if(on&&r.ok) setTaxRates(r.data.taxRates||[]); });
+    return ()=>{ on=false; }; },[]);
 
   const pur = parseFloat(purPrice)||0;
   const sal = parseFloat(salPrice)||0;
@@ -768,7 +804,7 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
     if(saving) return;
     const payload = {
       ...(isEdit ? { id: editItem.id } : {}),
-      name: nameRef.current.trim(), code: codeRef.current.trim(), category: category.trim(), brand: brand.trim(), unit, status,
+      name: nameRef.current.trim(), code: codeRef.current.trim(), category: category.trim(), brand: brand.trim(), unit, status, taxRateId,
       salePrice: parseFloat(salPrice), wholesalePrice: Math.max(0,parseFloat(wsPrice)||0), specialPrice: Math.max(0,parseFloat(spPrice)||0),
       lowAlert: parseFloat(alertRef.current)||0, location: locRef.current.trim(), description: descRef.current.trim(),
       maxLevel: parseFloat(maxRef.current)||0, trackExpiry: trackExp,
@@ -776,7 +812,7 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
       ...((!isEdit||canOpen) ? { purchasePrice: parseFloat(purPrice), openingStock: Math.max(0,parseFloat(openRef.current)||0), openingExpiry: trackExp ? openExpRef.current : "" } : {}),
     };
     setSaving(true); setErr("");
-    const r = await runCommand("item_save", { p_item: payload });
+    const r = await saveProduct(payload);
     setSaving(false);
     if (!r.ok) { setErr(r.error); return; }
     onSaved(); onClose();
@@ -840,7 +876,7 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
             <div>
               <label style={lbl}>Unit</label>
               <select value={unit} onChange={e=>setUnit(e.target.value)} style={fieldStyle}>
-                {UNITS.map(u=><option key={u}>{u}</option>)}
+                {units.map(u=><option key={u}>{u}</option>)}
               </select>
             </div>
             <div>
@@ -864,6 +900,13 @@ function ItemFormModal({ editItem, cur, onClose, onSaved }) {
               <input defaultValue={locRef.current} onChange={e=>locRef.current=e.target.value}
                 placeholder="Shelf / Rack" style={fieldStyle} onFocus={onFocus} onBlur={onBlur}/>
             </div>
+          </div>
+          <div style={{marginTop:16}}>
+            <label style={lbl}>Tax Rate</label>
+            <select value={taxRateId} onChange={e=>setTaxRateId(e.target.value)} style={fieldStyle}>
+              <option value="">Company default</option>
+              {taxRates.filter(t=>t.isActive||t.id===taxRateId).map(t=><option key={t.id} value={t.id}>{t.name} ({t.rate}%)</option>)}
+            </select>
           </div>
           <div style={{marginTop:16}}>
             <label style={lbl}>Description</label>

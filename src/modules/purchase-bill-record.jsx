@@ -1,5 +1,6 @@
 // AryanaSoft: module "purchase-bill-record" (auto-split from the original single file; code unchanged)
 
+import { updatePrices } from "../lib/productApi.ts";
 import { afterSave } from "../lib/sync.ts";
 import { useSaving } from "./save-gate.jsx";
 import { useMemo, useRef, useState } from "react";
@@ -8,7 +9,6 @@ import { cancelDayMsg } from "./customer-payment.jsx";
 import { BillDetailPage } from "./customer-soa.jsx";
 import { SoaDate, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
 import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, dbTxn, modeOf, pickCols, useColSet } from "./db.jsx";
-import { runCommand } from "../lib/serverCommands.ts";
 import { AMT_MAX, DateTimeCell, PName, fmtAmt, fmtDateTime, partyLabel, round2 } from "./format-utils.jsx";
 import { costLockMsg, costTxBegin, costTxEnd, fifoEnsureAllocations, fifoLotUsage, lastPurchaseRate, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { PagerBar, logPriceChange, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
@@ -528,7 +528,7 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     { const ids=[...new Set([...cart.map(r=>r.itemId),...oldItemIds])]; ids.forEach(id=>recomputeItemCost(id));
       const cm=costTxEnd(__tx,ids); if(cm){ setErrMsg(cm); return; } }
     afterSave(()=>{
-      if(priceUpdates.length) runCommand("item_update_prices",{p_updates:priceUpdates,p_source:"Purchase Bill edit",p_source_no:bill.no}).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } });
+      if(priceUpdates.length) updatePrices(priceUpdates,"Purchase Bill edit",bill.no).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } });
       playConfirmSound(); onSaved();
     });
   };
