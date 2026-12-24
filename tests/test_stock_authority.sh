@@ -13,7 +13,8 @@ b(){ cat /proc/sys/kernel/random/uuid; }
 ts(){ sleep 0.02; date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }   # the browser always sends createdAt; the engine orders the lots by it
 TODAY=$($Q -c "select company_today('$CO')")
 commit(){ $Q -c "set role authenticated; set request.jwt.claim.sub='$OWNER'; select cloud_commit('$CO','$(b)','$1'::jsonb)" 2>&1 | grep -v '^SET$' | grep -v '^CONTEXT'; }
-item(){ $Q -c "set role authenticated; set request.jwt.claim.sub='$OWNER'; select item_save('$CO', \$j\$$1\$j\$::jsonb)" 2>&1 | grep -v '^SET$'; }
+$Q -c "truncate journal_lines, journal_entries; delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'" >/dev/null
+item(){ $Q -c "set role authenticated; set request.jwt.claim.sub='$OWNER'; select product_save('$CO', \$j\$$1\$j\$::jsonb)" 2>&1 | grep -v '^SET$'; }
 doc(){ val "select data->>'$3' from cloud_docs where company_id='$CO' and coll='$1' and id='$2' and not deleted"; }
 rev(){ val "select rev from cloud_docs where company_id='$CO' and coll='$1' and id='$2'"; }
 jdoc(){ val "select data::text from cloud_docs where company_id='$CO' and coll='$1' and id='$2' and not deleted"; }
@@ -30,7 +31,7 @@ $Q -c "update companies set status='active', trial_ends=null, features='{}' wher
 
 R=$(item '{"name":"Rice","unit":"Kg","purchasePrice":20,"salePrice":30,"openingStock":10}')
 A=$(val "select id from cloud_docs where company_id='$CO' and coll='inventory' and data->>'name'='Rice' and not deleted")
-is "the item starts with its opening stock 10 at cost 20 (made by the server command)" "$(doc inventory $A stock)|$(doc inventory $A avgCost)" "10|20"
+is "the item starts with its opening stock 10 at cost 20 (made by the server command)" "$(doc inventory $A stock)|$(doc inventory $A avgCost)" "10.000|20.0000"
 
 # ---------- a purchase: the browser sends WRONG figures, the server replaces them
 REV=$(rev inventory $A)
@@ -88,7 +89,7 @@ B=$(val "select id from cloud_docs where company_id='$CO' and coll='inventory' a
 R=$(commit "[{\"coll\":\"cost_method_log\",\"id\":\"cm1\",\"op\":\"put\",\"base\":null,\"data\":{\"id\":\"cm1\",\"effective\":\"2026-01-01\",\"method\":\"avg\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"}}]")
 has "the owner switches the cost method to Average (it touches every item)" "$R" '"chg"'
 is "...Rice is still 4 pieces" "$(doc inventory $A stock)" "4"
-is "...Beans is still 6 pieces at 8 (48)" "$(doc inventory $B stock)|$(doc inventory $B stockValue)" "6|48"
+is "...Beans is still 6 pieces at 8 (48)" "$(doc inventory $B stock)|$(doc inventory $B stockValue)" "6.000|48.0000000"
 
 # ---------- the health check agrees with what the server wrote
 $Q -c "insert into memberships(company_id,user_id,name,role,perms) values ('$CO','$OWNER','Owner','owner','{}') on conflict do nothing" >/dev/null

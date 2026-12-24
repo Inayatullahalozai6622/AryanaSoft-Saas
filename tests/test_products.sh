@@ -75,6 +75,13 @@ has "the browser can not run the import" "$(as $OWNER "select products_import_le
 has "the form payload saves" "$(PS '{"name":"Form Item","code":"","category":"","brand":"","unit":"Pcs","status":"active","taxRateId":"","salePrice":12.5,"wholesalePrice":0,"specialPrice":0,"lowAlert":0,"location":"","description":"","maxLevel":0,"trackExpiry":false,"purchasePrice":10,"openingStock":0,"openingExpiry":""}')" '"product"'
 has "an empty sale price is refused for a new item" "$(PS '{"name":"No Price","purchasePrice":1,"salePrice":null}')" "Sale price required"
 
+# the browser can not change items around the commands, and the old commands are gone
+commit(){ as $OWNER "select cloud_commit('$CO', gen_random_uuid(), '$1'::jsonb)"; }
+has "browser can not add an item" "$(commit '[{"op":"put","coll":"inventory","id":"hack1","base":0,"data":{"id":"hack1","name":"Hack"}}]')" "LOCKED"
+has "browser can not delete an item" "$(commit "[{\"op\":\"del\",\"coll\":\"inventory\",\"id\":\"$A\",\"base\":0}]")" "LOCKED"
+has "browser can not add a category" "$(commit '[{"op":"put","coll":"item_categories","id":"hack2","base":0,"data":{"id":"hack2","name":"Hack"}}]')" "LOCKED"
+is "old item commands are removed" "$(val "select count(*) from pg_proc where proname in ('item_save','item_delete','item_deactivate','item_update_prices','item_list_save','item_list_delete')")" "0"
+
 # ---------- import of old items
 $Q -c "delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'; truncate journal_lines, journal_entries; delete from cloud_docs where company_id='$CO' and coll in ('inventory','stock_movements','dasti');
 insert into cloud_docs (company_id,coll,id,data,chg) values
