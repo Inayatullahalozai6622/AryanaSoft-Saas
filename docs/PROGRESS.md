@@ -108,3 +108,12 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Server bill ki edit history `sale_versions` mein hai; bill page par dikhana baqi.
 
 ## Agla: 5d — purane sale bills ka import, sale returns/payments server par, phir browser se naye sale bill banana band
+
+## Step 6a — Purchase bill ka database aur `purchase_create` (2026-12-24) ✅
+- Pehle 2026-12-24 ko live ka sara business data delete kiya (companies, users, settings, tax rate, accounts baqi).
+- Migration 0031 (live): `purchases`, `purchase_lines`, `purchase_create` — supplier, duplicate supplier invoice band, expiry, landed cost (discount + transport), input tax, cash/bank/udhaar, journal, naya sale price.
+- Cost engine (server + browser) `netCost` use karta hai.
+- 0030 ki file repo upload mein reh gayi thi, is step ke zip mein shamil.
+- 867 tests PASS, engine parity OK, live checksum + dry-run (rollback) OK.
+
+## Agla: 6b — purchase edit/cancel (bika hua maal kam nahi ho sakta; cancel "same day"), server purchase bill ka guard. Phir 6c screen.
