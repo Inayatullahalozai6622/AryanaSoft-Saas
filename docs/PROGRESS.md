@@ -99,3 +99,12 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 
 ## Agla: 5c — Sale screen ko `sale_create/update/cancel` par lagao
 - serverSale bills par browser ka purana edit/cancel/cloud_commit raasta band karo.
+
+## Step 5c — Sale screen server commands par (2026-12-24) ✅ (deploy aur screen test baqi)
+- `src/lib/saleApi.ts`; New Sale, Edit (reason lazmi) aur Cancel ab `sale_create/update/cancel`. Screen aur receipt par Tax line.
+- Migration 0030 (live): server wala bill purane browser raaste se na badle ga na delete hoga.
+- 846 tests PASS, build OK. Screen browser mein click karke test nahi hui.
+- Purane (browser wale) bills abhi purane raaste se edit/cancel hote hain.
+- Server bill ki edit history `sale_versions` mein hai; bill page par dikhana baqi.
+
+## Agla: 5d — purane sale bills ka import, sale returns/payments server par, phir browser se naye sale bill banana band
