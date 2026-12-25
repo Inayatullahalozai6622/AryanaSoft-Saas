@@ -1,5 +1,6 @@
 // AryanaSoft: module "sale-return" (auto-split from the original single file; code unchanged)
 
+import { cancelSaleReturn, createSaleReturn, paidLines, returnAmount, updateSaleReturn, useReturnVersion } from "../lib/returnApi.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -63,6 +64,7 @@ export function cancelReturnCore0(kind,id,reason){
   if(rs.length<3) return "Please write the reason for cancelling this return.";
   const key=retKey(kind); const r=(DB.get(key)||[]).find(x=>x.id===id);
   if(!r) return "Return not found.";
+  if(r.serverReturn) return "This return can only be cancelled from the Return History.";
   const dm=cancelDayMsg(r.date); if(dm) return dm;
   const isS=kind==="sale";
   const moves=(DB.get("stock_movements")||[]).filter(m=>m.sourceId===r.id && m.type===(isS?"in":"out"));
@@ -212,6 +214,7 @@ export function ReturnHistoryPanel({kind,cur,onNew,onEdit}){
   const [sortBy,setSortBy]=useState("date"); const [sortDir,setSortDir]=useState("desc");
   const [view,setView]=useBackState(null);
   const [cancelFor,setCancelFor]=useState(null);
+  const cancelVersion=useReturnVersion(cancelFor);
   const [,setTick]=useState(0);
   const inRange=r=>(!from||r.date>=from)&&(!to||r.date<=to);
   const q=search.trim().toLowerCase();
@@ -291,7 +294,11 @@ export function ReturnHistoryPanel({kind,cur,onNew,onEdit}){
       {view&&<ReturnViewModal kind={kind} r={view} cur={cur} onClose={()=>setView(null)}/>}
       {cancelFor&&<CancelEntryModal title={`Cancel Return ${cancelFor.refNo}`} confirmLabel="Cancel Return"
         desc={<>This undoes the stock and the {isS?"refund":"money received"} of <b>{money(cancelFor.netRefundable||0)}</b>. The return stays in the history as <b>Cancelled</b> with your reason.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelReturnCore(kind,cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(n=>n+1);}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={async rs=>{
+          if(!cancelFor.serverReturn) return cancelReturnCore(kind,cancelFor.id,rs);
+          if(!cancelVersion) return "The server has not answered yet. Please try again.";
+          const r=await cancelSaleReturn(cancelFor.id,cancelVersion,rs); return r.ok?"":r.error;
+        }} onDone={()=>{setCancelFor(null);setTick(n=>n+1);}}/>}
     </div>);
 }
 
@@ -337,6 +344,9 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
   const [bill, setBill]     = useState(null);
   const [errMsg,setErrMsg,errTick]=useMsg();
   const busyRef=useRef(false);
+  const reqRef=useRef(null);
+  const [editReason,setEditReason]=useState("");
+  const openVersion=useReturnVersion(prefillRet);
   const saving=useSaving();
   const retPo=retOpts();
   const [printA4,setPrintA4]=useState(()=>retPo.printA4);
@@ -421,7 +431,7 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
     },0));
   };
   useEffect(()=>{
-    if(!bill||prefillRet||discTouched.current) return;
+    if(!bill||bill.serverSale||prefillRet||discTouched.current) return;
     const a=calcAutoDisc(bill,returnQtys); setDiscPct(""); setDiscRs(a>0?String(a):"");
   },[bill,returnQtys]);
 
@@ -431,18 +441,26 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
       errMsg={errMsg} errTick={errTick} setErrMsg={setErrMsg}/>;
   }
 
-  const billItems  = bill.items||[];
+  const srv        = !!bill.serverSale;
+  const billItems  = srv ? paidLines(bill) : (bill.items||[]);
   const customer   = (DB.get("customers")||[]).find(c=>c.id===bill.customerId);
   const soaBal     = calcCustomerDisplayBalance(bill.customerId);
   const alreadyMap = {};
   billItems.forEach(it=>{ alreadyMap[lineKey(it)]=getAlreadyReturned(bill.id,it.itemId,it.dmg); });
 
-  const subTotal    = billItems.reduce((s,it)=>s+(returnQtys[lineKey(it)]||0)*(it.rate||0),0);
+  // what returning q of this row is worth (server sales: exactly what the server will refund)
+  const lineValue = (it,q)=>{
+    if(!srv) return q*(it.rate||0);
+    const doneAmount=(DB.get("sale_returns")||[]).filter(x=>x.billId===bill.id && x.id!==prefillRet?.id)
+      .reduce((a,x)=>a+(x.items||[]).filter(i=>i.itemId===it.itemId && !!i.dmgLine===!!it.dmg).reduce((b,i)=>b+(i.returnPrice||0),0),0);
+    return returnAmount(it,q,alreadyMap[lineKey(it)]||0,doneAmount);
+  };
+  const subTotal    = r2(billItems.reduce((s,it)=>s+lineValue(it,returnQtys[lineKey(it)]||0),0));
 
   const discRsNum   = Math.max(0,Number(discRs)||0);
   const discPctNum  = Math.min(100,Math.max(0,Number(discPct)||0));
   const totalDisc   = Math.min(subTotal, discRsNum + subTotal*discPctNum/100);   // a deduction can never exceed the goods returned
-  const netRef      = Math.max(0,subTotal-totalDisc);
+  const netRef      = r2(Math.max(0,subTotal-r2(totalDisc)));
   const cashNum     = Number(cashRefund)||0;
   const bankNum     = Number(bankRefund)||0;
   const soaAdj      = netRef-cashNum-bankNum;
@@ -461,7 +479,44 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
     setDmgQtys(p=>({...p,[itemId]:n}));
   };
 
-  const handleFinalize=()=>{ try{ dbTxn(()=>handleFinalizeRaw()); }catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
+  // a return of a server sale is saved by the server only
+  const serverSave=async()=>{
+    if(busyRef.current) return;
+    setErrMsg("");
+    if(!Object.values(returnQtys).some(q=>q>0)){setErrMsg("Enter the return quantity for at least one item.");return;}
+    if(bankNum>0&&!selBankId){setErrMsg("Please select a bank.");return;}
+    if(r2(cashNum+bankNum)>netRef){setErrMsg("Cash + Bank cannot exceed the Net Refundable amount.");return;}
+    if(bill.customerId==="walk-in" && r2(cashNum+bankNum)<netRef){ if(!bankNum) setCashRefund(String(netRef)); setErrMsg("This was a walk-in sale (no customer account), so the full refund is paid out now. Check the amount and save again."); return; }
+    if(!prefillRet && retPo.funds==="block" && fundsMsg){setErrMsg(fundsMsg);return;}
+    { const se=soaDateErr(soaDate,"sale",bill.customerId,prefillRet?.date); if(se){setErrMsg(se);return;} }
+    if(prefillRet){
+      if(editReason.trim().length<3){setErrMsg("Write the reason for this change.");return;}
+      if(!openVersion){setErrMsg("The server has not answered yet. Please try again.");return;}
+    }
+    const soa=soaDateAllowed()?soaDate:(prefillRet?.soaDate||"");
+    const data={billId:bill.id,
+      items:billItems.filter(it=>(returnQtys[lineKey(it)]||0)>0).map(it=>({itemId:it.itemId,qty:returnQtys[lineKey(it)],
+        dmgQty:it.dmg?0:Math.min(returnQtys[lineKey(it)],dmgQtys[lineKey(it)]||0),...(it.dmg?{dmgLine:true}:{})})),
+      discRs:r2(discRsNum),discPct:discPctNum,cashRefund:r2(cashNum),bankRefund:r2(bankNum),bankId:bankNum>0?selBankId:null,
+      reason,note:note.trim(),...(soa?{soaDate:soa}:{})};
+    busyRef.current=true;
+    try{
+      const key=JSON.stringify(data);
+      if(!reqRef.current||reqRef.current.key!==key) reqRef.current={key,id:crypto.randomUUID()};
+      const res=prefillRet ? await updateSaleReturn(prefillRet.id,openVersion,editReason.trim(),data)
+                           : await createSaleReturn({...data,requestId:reqRef.current.id});
+      if(!res.ok){ setErrMsg(res.error); return; }
+      reqRef.current=null;
+      playConfirmSound();
+      if(printA4&&res.data.return) printReturn(res.data.return,"sale");
+      setInvoiceSearch(""); setBill(null); setReturnQtys({}); setDmgQtys({}); setRawQ({}); discTouched.current=false; setReason(""); setNote("");
+      setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
+      if(prefillRet&&onSaved) onSaved();
+    }
+    catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
+    finally{ busyRef.current=false; }
+  };
+  const handleFinalize=()=>{ if(bill.serverSale){ serverSave(); return; } try{ dbTxn(()=>handleFinalizeRaw()); }catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
   const handleFinalizeRaw=()=>{
     setErrMsg("");
     if(!Object.values(returnQtys).some(q=>q>0)){setErrMsg("Enter the return quantity for at least one item.");return;}
@@ -696,7 +751,7 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
                   </td>
                   <td style={{padding:"12px",textAlign:"right",
                     color:rq>0?C.indigo[600]:C.slate[300],fontWeight:rq>0?700:400}}>
-                    {rq>0?`${cur} ${fmtAmt(rq*it.rate)}`:`${cur} 0`}
+                    {rq>0?`${cur} ${fmtAmt(lineValue(it,rq))}`:`${cur} 0`}
                   </td>
                 </tr>
               );
@@ -726,6 +781,11 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
               <option value="">—</option>
               {RETURN_REASONS.map(r=><option key={r} value={r}>{r}</option>)}
             </select>
+            {prefillRet&&bill.serverSale&&(<>
+              <div style={lbl()}>Reason for this change (required)</div>
+              <input value={editReason} onChange={e=>setEditReason(e.target.value)} maxLength={120}
+                style={{width:"100%",height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13,marginBottom:10,color:"var(--as-text)"}}/>
+            </>)}
             <div style={lbl()}>Comments</div>
             <textarea value={note} onChange={e=>setNote(e.target.value)} rows={3} maxLength={300}
               style={{width:"100%",border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"8px 10px",fontSize:13,

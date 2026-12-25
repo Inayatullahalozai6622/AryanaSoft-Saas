@@ -131,7 +131,10 @@ function cancelAssetSaleCore(id,reason){
 export function CancelEntryModal({title,desc,confirmLabel,onClose,onSubmit,onDone}){
   const [reason,setReason]=useState(""); const [err,setErr]=useState("");
   const saving=useSaving();
-  const go=()=>{ const e=onSubmit(reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
+  const busy=useRef(false);
+  const go=async()=>{ if(busy.current) return; busy.current=true;
+    try{ const e=await onSubmit(reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); }
+    finally{ busy.current=false; } };
   return (
     <Modal title={title} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>{desc}</div>
