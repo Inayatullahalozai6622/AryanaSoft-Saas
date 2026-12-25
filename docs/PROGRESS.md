@@ -138,3 +138,14 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Migration 0033 (live): `bill_version`, `product_ref`, `product_list_entries`. Naya test `test_screen_lookups.sh`. 896 PASS.
 - Usool: screen kabhi naye tables ko `supabase.from` se na parhe.
 - Baqi: app mein Journal dekhne ki screen nahi hai.
+
+## Faisle (2026-12-24)
+- Client ki books private: super admin wala Books page upload nahi hua; 0034 ki functions 0035 se live se hata di gayin. Journal / Trial Balance baad mein client ke software mein, super admin sirf on/off.
+- Returns: hamesha asli bill se; sale return ki deduction income; purchase return ka transport nuksan.
+
+## Step 7a — Sale Return server par (2026-12-24) ✅
+- Migration 0036 (live): `sale_returns` + lines + versions; `sale_return_create/update/cancel`; return doc par guard; `bill_version` returns ke liye bhi.
+- Wapsi = jo customer se waqai liya (discount, tax); maal usi cost par; walk-in ko poora refund; maal dobara bik chuka ho to cancel band.
+- 923 tests PASS; live checksum + dry-run (rollback) OK.
+
+## Agla: 7b — Sale Return screen (`src/modules/sale-return.jsx`, cancel/edit) in commands par
