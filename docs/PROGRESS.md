@@ -125,3 +125,10 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 888 tests PASS; live checksum + dry-run (rollback) OK.
 
 ## Agla: 6c — Purchase screen ko `purchase_create/update/cancel` par lagao (transport field, supplier invoice, tax line, edit reason)
+
+## Step 6c — Purchase screen server commands par (2026-12-24) ✅ (deploy aur screen test baqi)
+- `src/lib/purchaseApi.ts`; New Purchase, Edit (reason lazmi) aur Cancel ab `purchase_create/update/cancel`.
+- Naya: "Transport / Extra" field aur Tax line. Duplicate supplier invoice hamesha block.
+- Server (database) mein tabdeeli nahi. Build + lint OK; screen browser mein click karke test nahi hui.
+
+## Agla: maalik ka Sale + Purchase test, phir returns (sale/purchase) aur payments server par
