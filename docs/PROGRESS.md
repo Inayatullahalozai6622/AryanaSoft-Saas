@@ -117,3 +117,11 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 867 tests PASS, engine parity OK, live checksum + dry-run (rollback) OK.
 
 ## Agla: 6b — purchase edit/cancel (bika hua maal kam nahi ho sakta; cancel "same day"), server purchase bill ka guard. Phir 6c screen.
+
+## Step 6b — Purchase edit / cancel (2026-12-24) ✅
+- Migration 0032 (live): `purchase_update`, `purchase_cancel`, `purchase_versions`; server purchase bill par bhi guard.
+- Bika / use hua maal: quantity us se kam nahi, cost badalne wala edit aur cancel band (purchase return karein). Payment / comments theek ho sakte hain.
+- Cancel "same day" setting ke mutabiq. Cancel naya sale price wapas nahi karta.
+- 888 tests PASS; live checksum + dry-run (rollback) OK.
+
+## Agla: 6c — Purchase screen ko `purchase_create/update/cancel` par lagao (transport field, supplier invoice, tax line, edit reason)
