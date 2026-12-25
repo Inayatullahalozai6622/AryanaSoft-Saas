@@ -1,26 +1,27 @@
 // AryanaSoft: module "purchase-bill" (auto-split from the original single file; code unchanged)
 
-import { saveProduct, updatePrices } from "../lib/productApi.ts";
-import { afterSave } from "../lib/sync.ts";
+import { createPurchase } from "../lib/purchaseApi.ts";
+import { money, useSaleTax } from "../lib/saleApi.ts";
+import { saveProduct } from "../lib/productApi.ts";
 import { useSaving } from "./save-gate.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HeldBillsModal, PayFields, PrintToggle, cleanSplits, normInvNo, qtyNum, r2, splitCheck, splitsFromSnap, splitsTotal } from "./bill-common.jsx";
 import { normPartyName } from "./customers.jsx";
 import { navPreset } from "./dashboard.jsx";
-import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
-import { DB, byStamp, dbTxn } from "./db.jsx";
+import { SoaDate, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
+import { DB, byStamp } from "./db.jsx";
 import { savePartner, legacyFromPartner } from "../lib/partnerApi.ts";
 import { AMT_MAX, PName, fmtAmt, fmtDate, round2 } from "./format-utils.jsx";
-import { lastPurchaseRate, normItemName, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
+import { lastPurchaseRate, normItemName, } from "./inventory-core.jsx";
 import { findItemByCode, logPriceChange } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
 import { calcSupplierDisplayBalance } from "./ledger.jsx";
 import { staffAllowInvFields } from "./permissions.jsx";
 import { buildBillReceiptHTML, openPrintWindow } from "./print.jsx";
 import { DueDateBox, autoDraftClear, autoDraftLoad, autoDraftSave, billOpts, costSuggestion, defaultPrintOpt, heldBillRemove, heldBillSave, heldBillsList } from "./print-options.jsx";
-import { hbStyle, nextPurchaseBillNo, nextSeqOf } from "./sale-bill.jsx";
+import { hbStyle, nextSeqOf } from "./sale-bill.jsx";
 import { KpiVal, RowActionsMenu } from "./shell-widgets.jsx";
-import { playConfirmSound, syncPurchaseBillDiscount } from "./sounds-discounts.jsx";
+import { playConfirmSound } from "./sounds-discounts.jsx";
 import { Msg, useMsg } from "./toast.jsx";
 import { Btn, Modal } from "./ui-kit.jsx";
 
@@ -126,6 +127,7 @@ export function PurchaseBillModule({navigate}){
   const [heldOpen,setHeldOpen]=useState(false);
   const [heldTick,setHeldTick]=useState(0);
   const [supInvNo,setSupInvNo]=useState("");
+  const [extra,setExtra]=useState("");          // transport / freight: goes into the cost of the goods
   const [dupAck,setDupAck]=useState(false);
   const [dueDate,setDueDate]=useState("");
   const [soaDate,setSoaDate]=useState("");
@@ -154,10 +156,13 @@ export function PurchaseBillModule({navigate}){
   },[]);
 
   // Calculations
-  const subTotal = cart.reduce((s,r)=>s+(Number(r.pp)||0)*(Number(r.qty)||0),0);
+  const billTax  = useSaleTax(DB.getObj("company"), DB.get("inventory"));
+  const subTotal = money(cart.reduce((s,r)=>s+money((Number(r.pp)||0)*(Number(r.qty)||0)),0));
   const dv       = Number(discVal)||0;
   const discAmt  = Math.max(0,Math.min(subTotal, discType==="pct" ? subTotal*dv/100 : dv));   // never more than the sub total, never negative
-  const netTotal = Math.max(0,subTotal-discAmt);
+  const extraAmt = Math.max(0,money(Number(extra)||0));
+  const taxNow   = billTax(cart.map(r=>({itemId:r.itemId,qty:Number(r.qty)||0,rate:Number(r.pp)||0})), discAmt);
+  const netTotal = money(Math.max(0,subTotal-money(discAmt))+extraAmt+taxNow.added);
   const cash     = Number(cashAmt)||0;
   const bank     = splitsTotal(bankSplits);
   const netPaid  = r2(cash+bank);
@@ -277,13 +282,13 @@ export function PurchaseBillModule({navigate}){
     setCashAmt(""); setBankSplits([]);
     setComments(""); setErrMsg(""); setSuccessMsg(false);
     setItemSearch(""); setSelItem(null); setLowStock("");
-    setSupInvNo(""); setDupAck(false); setDueDate(""); setSoaDate(""); setFk(k=>k+1); setPoLink(null);
+    setSupInvNo(""); setDupAck(false); setExtra(""); setDueDate(""); setSoaDate(""); setFk(k=>k+1); setPoLink(null);
     ppRef.current=""; rpRef.current=""; sm.reset(); qtyRef.current="1"; setFormResetTick(t=>t+1);
   };
 
   // ── Hold / Resume / Recover (each one is switchable in Settings > Bill Options) ──
   const snapPur=()=>({cart,supSearch,selSupId:selSup?.id||null,isNewSup,phone:supPhoneRef.current,address:supAddressRef.current,
-    discType,discVal,cashAmt,bankSplits,comments,printOpt,supInvNo,dueDate});
+    discType,discVal,cashAmt,bankSplits,comments,printOpt,supInvNo,extra,dueDate});
   const applyPur=(sn)=>{
     const inv=DB.get("inventory")||[]; let dropped=0; const rows=[];
     (sn.cart||[]).forEach(r=>{
@@ -300,7 +305,7 @@ export function PurchaseBillModule({navigate}){
     setDiscType(sn.discType||"pct"); setDiscVal(sn.discVal||"");
     setCashAmt(sn.cashAmt||""); setBankSplits(splitsFromSnap(sn));
     setComments(sn.comments||""); setPrintOpt(sn.printOpt||defaultPrintOpt());
-    setSupInvNo(sn.supInvNo||""); setDupAck(false); setDueDate(sn.dueDate||"");
+    setSupInvNo(sn.supInvNo||""); setExtra(sn.extra||""); setDupAck(false); setDueDate(sn.dueDate||"");
     setSelItem(null); setItemSearch(""); setFk(k=>k+1); setErrMsg("");
     return {dropped};
   };
@@ -331,36 +336,48 @@ export function PurchaseBillModule({navigate}){
       autoDraftSave("purchase",snapPur());
     },500);
     return ()=>clearTimeout(t);
-  },[cart,supSearch,discType,discVal,cashAmt,bankSplits,comments,supInvNo]);
+  },[cart,supSearch,discType,discVal,cashAmt,bankSplits,comments,supInvNo,extra]);
 
   const quickRef=useRef(null);   // a supplier typed into the bill is created by the SERVER first; the bill then uses the id the server gave
   const quickItemsRef=useRef({});   // the same for a new ITEM typed into the bill, by row
   const priceUpdatesRef=useRef([]);   // sale price / low alert changes of the existing items: sent to the server after the bill is accepted
+  const reqRef=useRef(null);     // the same bill sent twice (double click, lost answer) makes ONE bill on the server
+  const savedRef=useRef(null);
   const submitBill=async()=>{
     if(subRef.current) return; subRef.current=true;
-    let done=false;
     try{
-      let r=dbTxn(()=>submitBillCore());
+      let r=submitBillCore();
       for(let guard=0; guard<4 && (r==="NEED_PARTY"||r==="NEED_ITEMS"); guard++){
         if(r==="NEED_PARTY"){
           const q=await savePartner({type:"supplier",name:supSearch.trim(),phone:supPhoneRef.current,address:supAddressRef.current,status:"active"});
-          if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+          if(!q.ok){ setErrMsg(q.error); return; }
           quickRef.current={key:supSearch.trim()+"|"+supPhoneRef.current,party:legacyFromPartner(q.data.partner,"supplier")};
         } else {
           for(const row of cart.filter(x=>x.isNew&&!quickItemsRef.current[x.rowId])){
             const pp=parseFloat(row.pp)||0, rp=parseFloat(row.rp)||0, ls=parseInt(row.ls)||0;
             const q=await saveProduct({name:row.name,purchasePrice:pp,salePrice:rp||pp,lowAlert:ls,trackExpiry:!!row.expiry,source:"Purchase Bill"});
-            if(!q.ok){ setErrMsg(q.error); subRef.current=false; return; }
+            if(!q.ok){ setErrMsg(q.error); return; }
             quickItemsRef.current[row.rowId]=q.data.item;
           }
         }
-        r=dbTxn(()=>submitBillCore());
+        r=submitBillCore();
       }
-      done=r===true;
-      if(done){ quickRef.current=null; quickItemsRef.current={}; }
+      if(!r||typeof r==="string") return;
+      const key=JSON.stringify(r);
+      if(!reqRef.current||reqRef.current.key!==key) reqRef.current={key,id:crypto.randomUUID()};
+      const res=await createPurchase({...r,requestId:reqRef.current.id});
+      if(!res.ok){ setErrMsg(res.error); return; }
+      reqRef.current=null; quickRef.current=null; quickItemsRef.current={};
+      const bill=res.data.bill||(DB.get("bills")||[]).find(x=>x.id===res.data.id);
+      savedRef.current=bill;
+      if(bill&&printOpt&&printOpt!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"purchase"), printOpt); }
+      playConfirmSound();
+      autoDraftClear("purchase");
+      if(opts.afterSave==="new"){ resetForm(); setOkMsg(`Bill ${res.data.no} saved · ${cur} ${fmtAmt(res.data.total)}`); }
+      else setSuccessMsg(true);
     }
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
-    finally { setTimeout(()=>{ subRef.current=false; },done?400:0); }
+    finally { subRef.current=false; }
   };
   const submitBillCore=()=>{
     setErrMsg("");
@@ -375,12 +392,8 @@ export function PurchaseBillModule({navigate}){
     {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
     if(poLink && (!selSup||selSup.id!==poLink.supplierId)){setErrMsg(`This bill is linked to ${poLink.no} (${poLink.supplierName}). Select that supplier, or press Unlink on the banner.`);return;}
     if(opts.dueDate && dueDate && remaining>0 && dueDate<todayS()){setErrMsg("Due date cannot be before today.");return;}
-    if(dupBill && opts.dupInvoice==="block"){
+    if(dupBill){
       setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${dupBill.no}). A duplicate is not allowed.`); return;
-    }
-    if(dupBill && opts.dupInvoice==="warn" && !dupAck){
-      setDupAck(true);
-      setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${dupBill.no}). Press SUBMIT again to save it anyway.`); return;
     }
 
     { // two new rows with the same name are caught here; a name that already exists as an item is refused by the SERVER when it creates the item
@@ -393,8 +406,7 @@ export function PurchaseBillModule({navigate}){
       }
     }
     { const se=soaDateErr(soaDate,"purchase",selSup?.id); if(se){setErrMsg(se);return;} }
-    const billNo=nextPurchaseBillNo(), billId=genId(), today=todayS();
-
+    
     // Supplier
     let supplierId="walk-in", supplierName=supSearch.trim();
     if(isNewSup&&supSearch.trim()){
@@ -407,79 +419,19 @@ export function PurchaseBillModule({navigate}){
 
     // a new item typed into the bill is created by the server first (it checks name / duplicates / permission)
     if(cart.some(x=>x.isNew&&!quickItemsRef.current[x.rowId])) return "NEED_ITEMS";
-    priceUpdatesRef.current=[];
-    // Process cart items — new items come from the server, existing items get their price / alert updated by the server after the bill is accepted
-    const finalCart=cart.map(r=>{
-      const pp  = parseFloat(r.pp)||0;
-      const rp  = parseFloat(r.rp)||0;
-      const qty = qtyNum(r.qty);
-      const ls  = parseInt(r.ls)||0;
-
-      if(r.isNew){
-        const made=quickItemsRef.current[r.rowId];
-        return {...r, itemId:made.id, pp, rp, qty};
-      } else {
-        // Purchase cost is NOT blended here: recomputeItemCost() below derives it fresh from the full bill history.
-        if(rp>0||ls>0) priceUpdatesRef.current.push({id:r.itemId,...(rp>0?{salePrice:rp}:{}),...(ls>0?{lowAlert:ls}:{})});
-        return {...r, pp, rp, qty};
-      }
-    });
-
-    const bill={
-      id:billId, no:billNo, type:"purchase",
-      supplierId, supplierName,
-      phone:supPhoneRef.current, address:supAddressRef.current,
-      items:finalCart.map(r=>({
-        itemId:r.itemId, name:r.name,
-        qty:qtyNum(r.qty),
-        rate:parseFloat(r.pp)||0,
-        cp:parseFloat(r.pp)||0,
-        rp:parseFloat(r.rp)||0,
-        amount:(qtyNum(r.qty))*(parseFloat(r.pp)||0),
-        ...(r.expiry?{expiry:r.expiry}:{}),
-      })),
-      subTotal, discType, discVal:dv, discAmt, netTotal, netPaid,
-      splitEnabled, cashAmt:cash, bankAmt:bank, bankId:selBankId, bankSplits:cleanSplits(bankSplits),
-      remaining, comments, printOpt, date:today,
+    // what was typed; the server does the rest
+    return {supplierId, phone:supPhoneRef.current, address:supAddressRef.current,
+      items:cart.map(r=>{
+        const rp=parseFloat(r.rp)||0, ls=parseInt(r.ls)||0;
+        return {itemId:r.isNew?quickItemsRef.current[r.rowId].id:r.itemId, qty:qtyNum(r.qty), rate:parseFloat(r.pp)||0,
+          ...(rp>0?{salePrice:rp}:{}), ...(ls>0?{lowAlert:ls}:{}), ...(r.expiry?{expiry:r.expiry}:{})};
+      }),
+      discType, discVal:dv, extra:extraAmt, cash:money(cash), banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
+      comments, printSize:printOpt,
       ...(soaDate&&soaDateAllowed()?{soaDate}:{}),
       ...(opts.supInvoice&&supInvNo.trim()?{supplierInvoiceNo:supInvNo.trim()}:{}),
       ...(opts.dueDate&&dueDate&&remaining>0?{dueDate}:{}),
-      ...(poLink?{poId:poLink.id,poNo:poLink.no}:{}),
-      createdAt:new Date().toISOString(),
-    };
-    const bills=DB.get("bills")||[]; bills.push(bill); DB.set("bills",bills);
-    syncPurchaseBillDiscount(bill); // bill discount → Discounts ledger (P&L: Discount Received)
-
-    // Stock IN
-    const ref=`purchase-${billId}`;
-    finalCart.forEach(r=>{
-      stockMovement({itemId:r.itemId,type:"in",qty:qtyNum(r.qty),
-        source:"purchase",sourceId:billId,sourceNo:billNo,
-        note:`Purchase #${billNo} — ${supplierName}`,date:today});
-    });
-    // Recompute cost fresh from full history now that the bill is saved — the
-    // single source of truth for this item's cost basis, correct no matter what.
-    [...new Set(finalCart.map(r=>r.itemId))].forEach(id=>recomputeItemCost(id));
-
-    // Cashbook / Bank OUT
-    if(cash>0) cashbookEntry({type:"out",amount:cash,ref,date:today,
-      transaction:"Payment to Supplier",
-      detail:`${supplierName} — #${billNo}${bank>0?" (Cash)":""}`,note:comments});
-    cleanSplits(bankSplits).forEach(r=>bankEntry({bankId:r.bankId,type:"out",amount:r.amount,ref,date:today,
-      transaction:"Payment to Supplier",
-      detail:`${supplierName} — #${billNo} (${(allBanks.find(b=>b.id===r.bankId)||{}).name||"Bank"})`,note:comments}));
-    // Sound, printing, animation and clearing the form happen only AFTER the server has accepted the bill
-    afterSave(()=>{
-      // the bill was accepted: the server now updates the sale price / low alert of the items on it (and writes the price history)
-      if(priceUpdatesRef.current.length){ const u=priceUpdatesRef.current; priceUpdatesRef.current=[];
-        updatePrices(u,"Purchase Bill",billNo).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } }); }
-      if(printOpt && printOpt!=="none"){ openPrintWindow(buildBillReceiptHTML(bill,"purchase"), printOpt); }
-      playConfirmSound();
-      autoDraftClear("purchase");
-      if(opts.afterSave==="new"){ resetForm(); setOkMsg(`Bill ${billNo} saved · ${cur} ${fmtAmt(netTotal)}`); }
-      else setSuccessMsg(true);
-    });
-    return true;
+      ...(poLink?{poId:poLink.id,poNo:poLink.no}:{})};
   };
 
   const inp=(x={})=>({height:28,border:`1px solid ${C.slate[200]}`,borderRadius:6,
@@ -487,7 +439,7 @@ export function PurchaseBillModule({navigate}){
   const ro=(x={})=>({...inp(x),background:C.slate[50],color:"var(--as-text-2)"});
 
   if(successMsg){
-    const lb=(DB.get("bills")||[]).filter(b=>b.type==="purchase").slice(-1)[0];
+    const lb=savedRef.current;
     return(
       <div className="mod" style={{display:"flex",flexDirection:"column",
         alignItems:"center",justifyContent:"center",height:"60vh",gap:14}}>
@@ -857,6 +809,15 @@ export function PurchaseBillModule({navigate}){
                     style={{width:50,height:24,border:`1px solid ${C.slate[200]}`,
                       borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
                 </div>
+                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
+                  <span style={{fontSize:13,color:"var(--as-text-2)"}}>Transport / Extra:</span>
+                  <input value={extra} type="number" min={0} onChange={e=>setExtra(e.target.value)}
+                    style={{width:70,height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
+                </div>
+                {taxNow.tax>0&&(
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"var(--as-text-2)",marginBottom:4}}>
+                    <span>{taxNow.added>0?"Tax:":"Tax (in price):"}</span><span>{cur} {fmtAmt(taxNow.tax)}</span>
+                  </div>)}
                 <div style={{display:"flex",justifyContent:"space-between",
                   padding:"6px 0",borderTop:`1px solid ${C.slate[100]}`}}>
                   <span style={{fontSize:14,fontWeight:700,color:"var(--as-text)"}}>Net Total:</span>

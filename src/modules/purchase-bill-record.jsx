@@ -1,5 +1,7 @@
 // AryanaSoft: module "purchase-bill-record" (auto-split from the original single file; code unchanged)
 
+import { updatePurchase, usePurchaseVersion } from "../lib/purchaseApi.ts";
+import { money, useSaleTax } from "../lib/saleApi.ts";
 import { updatePrices } from "../lib/productApi.ts";
 import { afterSave } from "../lib/sync.ts";
 import { useSaving } from "./save-gate.jsx";
@@ -349,7 +351,15 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
   const subTotal = cart.reduce((s,r)=>s+(parseFloat(r.pp)||0)*(qtyNum(r.qty)),0);
   const dv       = parseFloat(discVal)||0;
   const discAmt  = Math.max(0,Math.min(subTotal,discType==="pct"?subTotal*dv/100:dv));
-  const netTotal = Math.max(0,subTotal-discAmt);
+  const srv      = !!bill.serverPurchase;
+  const [extra,setExtra]   = useState(String(bill.extraCharges||""));
+  const [reason,setReason] = useState("");
+  const sending   = useRef(false);
+  const openVersion = usePurchaseVersion(bill);
+  const billTax   = useSaleTax(srv?DB.getObj("company"):null, DB.get("inventory"), srv?bill:null);
+  const extraAmt  = Math.max(0,money(Number(extra)||0));
+  const taxNow    = billTax(cart.map(r=>({itemId:r.itemId,qty:qtyNum(r.qty),rate:parseFloat(r.pp)||0})), discAmt);
+  const netTotal  = srv ? money(Math.max(0,money(subTotal)-money(discAmt))+extraAmt+taxNow.added) : Math.max(0,subTotal-discAmt);
   const cash     = parseFloat(cashAmt)||0;
   const bank     = splitsTotal(bankSplits);
   const netPaid  = r2(cash+bank);
@@ -409,7 +419,31 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
   };
 
   // all-or-nothing: every cashbook / bank / stock / bill change of this edit is saved together or rolled back together
-  const save = ()=>{ try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
+  // a bill made on the server is changed by the server only
+  const serverSave = async()=>{
+    if(sending.current) return;
+    if(cart.length===0){setErrMsg("Add at least one item.");return;}
+    if(!selSup){setErrMsg("Please select a supplier from the list.");return;}
+    {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
+    if(reason.trim().length<3){setErrMsg("Write the reason for this change.");return;}
+    if(!openVersion){setErrMsg("The server has not answered yet. Please try again.");return;}
+    sending.current=true;
+    const r=await updatePurchase(bill.id,openVersion,reason.trim(),{
+      supplierId:selSup.id, date:bill.date, phone:bill.phone||"", address:bill.address||"",
+      items:cart.map(x=>{
+        const rp=parseFloat(x.rp)||0, was=(bill.items||[]).find(i=>i.itemId===x.itemId);
+        // a sale price is sent only when it was changed here, so a newer price is not overwritten
+        return {itemId:x.itemId, qty:qtyNum(x.qty), rate:parseFloat(x.pp)||0, ...(rp>0&&rp!==(was?.rp||0)?{salePrice:rp}:{}), ...(x.expiry?{expiry:x.expiry}:{})};
+      }),
+      discType, discVal:Number(discVal)||0, extra:extraAmt, cash:money(cash), banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
+      comments, printSize:bill.printOpt||"", supplierInvoiceNo:supInvNo.trim(),
+      ...((soaDateAllowed()?soaDate:bill.soaDate)?{soaDate:soaDateAllowed()?soaDate:bill.soaDate}:{}),
+      ...(bill.dueDate?{dueDate:bill.dueDate}:{}), ...(bill.poId?{poId:bill.poId,poNo:bill.poNo}:{})});
+    sending.current=false;
+    if(!r.ok){ setErrMsg(r.error); return; }
+    playConfirmSound(); onSaved();
+  };
+  const save = ()=>{ if(srv){ serverSave(); return; } try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
   const saveRaw = ()=>{
     { const ym=yearLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
     const __tx=costTxBegin();
@@ -692,6 +726,12 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
               </tbody>
             </table>
 
+            {srv&&(
+              <div style={{padding:"8px 10px",borderTop:`1px solid ${C.slate[100]}`}}>
+                <input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason for this change (required)"
+                  style={{width:"100%",height:28,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 7px",fontSize:13}}/>
+              </div>)}
+
             {/* Comments */}
             <div style={{padding:"8px 10px",borderTop:`1px solid ${C.slate[100]}`,background:C.slate[50]}}>
               <textarea value={comments} onChange={e=>setComments(e.target.value)}
@@ -742,6 +782,16 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
                     style={{width:50,height:24,border:`1px solid ${C.slate[200]}`,
                       borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
                 </div>
+                {srv&&(
+                  <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
+                    <span style={{fontSize:13,color:"var(--as-text-2)"}}>Transport / Extra:</span>
+                    <input value={extra} type="number" min={0} onChange={e=>setExtra(e.target.value)}
+                      style={{width:70,height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
+                  </div>)}
+                {srv&&taxNow.tax>0&&(
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"var(--as-text-2)",marginBottom:4}}>
+                    <span>{taxNow.added>0?"Tax:":"Tax (in price):"}</span><span>{cur} {fmtAmt(taxNow.tax)}</span>
+                  </div>)}
                 <div style={{display:"flex",justifyContent:"space-between",
                   padding:"5px 0",borderTop:`1px solid ${C.slate[100]}`}}>
                   <span style={{fontSize:14,fontWeight:700,color:"var(--as-text)"}}>Net Total:</span>
