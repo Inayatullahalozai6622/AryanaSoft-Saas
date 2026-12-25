@@ -149,3 +149,10 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 923 tests PASS; live checksum + dry-run (rollback) OK.
 
 ## Agla: 7b — Sale Return screen (`src/modules/sale-return.jsx`, cancel/edit) in commands par
+
+## Step 7b — Sale Return screen server par (2026-12-24) ✅ (deploy aur screen test baqi)
+- 0037 (live): return ki journal cost = engine ne jo lots wapas bhare (average nahi). Maalik ke lot wale sawal se ye bug mila.
+- `src/lib/returnApi.ts`; New / Edit (reason lazmi) / Cancel server par. Screen ab wahi raqam dikhati hai jo customer se li thi; bill discount do baar nahi kat-ta.
+- 927 tests PASS, build OK. Screen browser mein click karke test nahi hui.
+
+## Agla: maalik ka sale return test, phir 8a Purchase Return server
