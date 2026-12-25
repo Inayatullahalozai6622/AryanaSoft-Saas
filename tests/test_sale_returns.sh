@@ -14,7 +14,7 @@ acc(){ val "select coalesce(sum(debit-credit),0)::float8 from journal_lines l jo
 inv(){ val "select (data->>'$2')::float8 from cloud_docs where company_id='$CO' and coll='inventory' and id='$1'"; }
 n(){ val "select count(*) from cloud_docs where company_id='$CO' and coll='$1' and not deleted"; }
 bal(){ val "select (data->>'balance')::float8 from cloud_docs where company_id='$CO' and id='bk1'"; }
-CLEAN="truncate journal_lines, journal_entries; delete from sales where company_id='$CO'; delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'; delete from partners where company_id='$CO'; delete from tax_rates where company_id='$CO'; delete from accounting_locks; delete from doc_counters where company_id='$CO'; delete from cloud_docs where company_id='$CO'; update companies set status='active', trial_ends=null, features='{}', settings='{}' where id='$CO'"
+CLEAN="truncate journal_lines, journal_entries; delete from sales where company_id='$CO'; delete from purchases where company_id='$CO'; delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'; delete from partners where company_id='$CO'; delete from tax_rates where company_id='$CO'; delete from accounting_locks; delete from doc_counters where company_id='$CO'; delete from cloud_docs where company_id='$CO'; update companies set status='active', trial_ends=null, features='{}', settings='{}' where id='$CO'"
 $Q -c "$CLEAN" >/dev/null
 as $OWNER "select product_save('$CO','{\"name\":\"Rice\",\"purchasePrice\":60,\"salePrice\":100,\"openingStock\":20}')" >/dev/null
 A=$(val "select doc_id from products where company_id='$CO' and name='Rice'")
@@ -63,5 +63,20 @@ T=$(sale "'items',jsonb_build_array(jsonb_build_object('itemId','$A','qty',3,'ra
 has "tax comes back with the goods" "$(RC "{\"requestId\":\"$(rid)\",\"billId\":\"$T\",\"items\":[{\"itemId\":\"$A\",\"qty\":3}],\"cashRefund\":330}")" '"net": 330'
 is "no tax is left owing" "$(acc tax_output)" "0"
 is "trial balance is balanced" "$(as $OWNER "select trial_balance('$CO')->>'balanced'")" "true"
+# ---------- 0037: two cost lots - the journal must follow the lots the engine refills, not an average
+$Q -c "$CLEAN" >/dev/null
+as $OWNER "select product_save('$CO','{\"name\":\"Lot Item\",\"purchasePrice\":10,\"salePrice\":30}')" >/dev/null
+L=$(val "select doc_id from products where company_id='$CO'")
+SUP=$(as $OWNER "select partner_save('$CO','{\"type\":\"supplier\",\"name\":\"S\"}')->'partner'->>'id'")
+for r in 10 20; do as $OWNER "select purchase_create('$CO',jsonb_build_object('requestId','$(rid)','supplierId','$SUP','items',jsonb_build_array(jsonb_build_object('itemId','$L','qty',5,'rate',$r))))" >/dev/null; done
+LS=$(as $OWNER "select sale_create('$CO',jsonb_build_object('requestId','$(rid)','items',jsonb_build_array(jsonb_build_object('itemId','$L','qty',8,'rate',30)),'cash',240))->>'id'")
+value(){ val "select ((data->>'stockValue')::numeric + coalesce((data->>'dmgValue')::numeric,0))::float8 from cloud_docs where company_id='$CO' and coll='inventory' and id='$L'"; }
+LR=$(as $OWNER "select sale_return_create('$CO',jsonb_build_object('requestId','$(rid)','billId','$LS','items',jsonb_build_array(jsonb_build_object('itemId','$L','qty',4,'dmgQty',1)),'cashRefund',120))->>'id'")
+is "stock account = engine value after a lot-wise return" "$(acc stock)" "$(value)"
+is "cost of goods sold is reduced by the same" "$(val "select (150 - $(value) - $(acc cogs))::float8")" "0"
+as $OWNER "select sale_return_update('$CO','$LR',jsonb_build_object('version',1,'editReason','less','items',jsonb_build_array(jsonb_build_object('itemId','$L','qty',2)),'cashRefund',60))" >/dev/null
+is "...also after an edit" "$(acc stock)" "$(value)"
+as $OWNER "select sale_return_cancel('$CO','$LR',2,'mistake')" >/dev/null
+is "...and after a cancel" "$(acc stock)" "$(value)"
 $Q -c "$CLEAN" >/dev/null
 exit $F
