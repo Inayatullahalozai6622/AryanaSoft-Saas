@@ -9,16 +9,17 @@ export const STANDARD_UNITS = ["Pcs", "Kg", "Box", "Liter", "Meter", "Dozen", "P
 const norm = (s: unknown) => String(s || "").toLowerCase().replace(/\s+/g, "");
 const NOT_MOVED = "This item is not in the new item list yet (import pending). Please contact support.";
 
+// the browser can not read tables directly: every lookup is a server function (migration 0033)
 export async function productId(docId: string): Promise<CmdResult<string>> {
   if (!supabase) return { ok: false, error: "Not connected to the server." };
-  const { data, error } = await supabase.from("products").select("id").eq("company_id", syncCompanyId()).eq("doc_id", docId).maybeSingle();
+  const { data, error } = await supabase.rpc("product_ref", { p_company: syncCompanyId(), p_doc: docId });
   if (error) return { ok: false, error: error.message };
-  return data ? { ok: true, data: data.id } : { ok: false, error: NOT_MOVED };
+  return data ? { ok: true, data } : { ok: false, error: NOT_MOVED };
 }
 
 export async function listEntries(kind: ListKind): Promise<{ id: string; name: string }[]> {
   if (!supabase) return [];
-  const { data } = await supabase.from("product_lists").select("id,name").eq("company_id", syncCompanyId()).eq("kind", kind).order("name");
+  const { data } = await supabase.rpc("product_list_entries", { p_company: syncCompanyId(), p_kind: kind });
   return data || [];
 }
 

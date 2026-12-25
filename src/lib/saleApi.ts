@@ -13,9 +13,9 @@ export const createSale = (sale: Record<string, unknown>): Promise<CmdResult<any
 
 async function saleVersion(id: string): Promise<CmdResult<number>> {
   if (!supabase) return { ok: false, error: "Not connected to the server." };
-  const { data, error } = await supabase.from("sales").select("version").eq("company_id", syncCompanyId()).eq("id", id).maybeSingle();
+  const { data, error } = await supabase.rpc("bill_version", { p_company: syncCompanyId(), p_id: id });
   if (error) return { ok: false, error: error.message };
-  return data ? { ok: true, data: data.version } : { ok: false, error: "This bill was not found on the server." };
+  return data ? { ok: true, data } : { ok: false, error: "This bill was not found on the server." };
 }
 /** the version the user OPENED (ask when the edit / cancel window opens), so a change made meanwhile is not overwritten */
 export function useSaleVersion(bill: any) {

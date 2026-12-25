@@ -16,8 +16,8 @@ export function usePurchaseVersion(bill: any) {
   const [version, setVersion] = useState<number | null>(null);
   useEffect(() => {
     let on = true;
-    if (bill?.serverPurchase && supabase) supabase.from("purchases").select("version").eq("company_id", syncCompanyId()).eq("id", bill.id).maybeSingle()
-      .then(({ data }: any) => { if (on && data) setVersion(data.version); });
+    if (bill?.serverPurchase && supabase) supabase.rpc("bill_version", { p_company: syncCompanyId(), p_id: bill.id })
+      .then(({ data }: any) => { if (on && data) setVersion(data); });
     return () => { on = false; };
   }, [bill?.id]);
   return version;
