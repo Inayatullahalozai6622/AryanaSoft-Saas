@@ -132,3 +132,9 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Server (database) mein tabdeeli nahi. Build + lint OK; screen browser mein click karke test nahi hui.
 
 ## Agla: maalik ka Sale + Purchase test, phir returns (sale/purchase) aur payments server par
+
+## Fix (2026-12-24): bill edit/cancel aur item edit ka error
+- Wajah: screen `sales/purchases/products/product_lists` seedha parh rahi thi; browser ko table par haq nahi.
+- Migration 0033 (live): `bill_version`, `product_ref`, `product_list_entries`. Naya test `test_screen_lookups.sh`. 896 PASS.
+- Usool: screen kabhi naye tables ko `supabase.from` se na parhe.
+- Baqi: app mein Journal dekhne ki screen nahi hai.
