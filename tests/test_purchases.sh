@@ -62,6 +62,7 @@ ln(){ echo "{\"itemId\":\"$1\",\"qty\":$2,\"rate\":$3}"; }
 BD(){ echo "\"supplierId\":\"$SUP\",\"items\":[$1],\"cash\":$2,\"banks\":[{\"bankId\":\"bk1\",\"amount\":$3}]"; }
 ID=$(P "{\"requestId\":\"$(rid)\",$(BD "$(ln $A 10 100),$(ln $B 5 10)" 100 200)}" | sed -E 's/.*"id": "([0-9a-f-]{36})", "no".*/\1/')
 U(){ as ${2:-$OWNER} "select purchase_update('$CO','$ID', \$j\$$1\$j\$::jsonb)"; }
+is "the screen can ask the bill version" "$(as $OWNER "select bill_version('$CO','$ID')")" "1"
 has "edit needs a reason" "$(U "{\"version\":1,$(BD "$(ln $A 8 100)" 0 0)}")" "reason"
 R=$(U "{\"version\":1,\"reason\":\"wrong qty\",$(BD "$(ln $A 8 90)" 50 100)}"); has "an unused purchase is edited freely" "$R" '"total": 720'
 is "stock, cost, removed item" "$(inv $A stock)/$(inv $A cp)/$(inv $B stock)" "8/90/0"

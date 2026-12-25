@@ -65,6 +65,7 @@ B(){ echo "\"customerId\":\"$CUS\",\"items\":[{\"itemId\":\"$A\",\"qty\":$1,\"ra
 R=$(S "{\"requestId\":\"$(rid)\",$(B 4 10 20)}"); ID=$(echo "$R" | sed -E 's/.*"id": "([0-9a-f-]{36})", "no".*/\1/')
 is "bank balance follows a sale" "$(bal)" "20"
 U(){ as ${2:-$OWNER} "select sale_update('$CO','$ID', \$j\$$1\$j\$::jsonb)"; }
+is "the screen can ask the bill version" "$(as $OWNER "select bill_version('$CO','$ID')")" "1"
 has "edit needs a reason" "$(U "{\"version\":1,$(B 2 10 20)}")" "reason"
 R=$(U "{\"version\":1,\"reason\":\"wrong qty\",$(B 2 10 5)}"); has "a bill is edited, same number" "$R" '"no": "INV-0001"'
 is "stock, bank, cash after edit" "$(stock $A)/$(bal)/$(acc cash)" "8/5/10"
