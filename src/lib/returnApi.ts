@@ -40,3 +40,10 @@ export function paidLines(bill: any): any[] {
 /** money for returning q of a row when "done" units (worth doneAmount) were returned before */
 export const returnAmount = (row: any, q: number, done: number, doneAmount: number) =>
   q <= 0 ? 0 : Math.abs(q - (row.qty - done)) < 1e-9 ? r2(row.charged - doneAmount) : r2(row.charged * q / row.qty);
+
+// ── Purchase returns (migration 0038) ─────────────────────
+export const createPurchaseReturn = (ret: Record<string, unknown>): Promise<CmdResult<any>> => runCommand("purchase_return_create", { p_ret: ret });
+export const updatePurchaseReturn = (id: string, version: number, editReason: string, ret: Record<string, unknown>): Promise<CmdResult<any>> =>
+  runCommand("purchase_return_update", { p_id: id, p_ret: { ...ret, version, editReason } });
+export const cancelPurchaseReturn = (id: string, version: number, reason: string): Promise<CmdResult<any>> =>
+  runCommand("purchase_return_cancel", { p_id: id, p_version: version, p_reason: reason });
