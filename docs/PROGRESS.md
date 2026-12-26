@@ -164,3 +164,12 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 953 tests PASS; live checksum + dry-run (rollback) OK.
 
 ## Agla: 8b — Purchase Return screen (`src/modules/purchase-return.jsx`, `returnApi.ts`, P&L) in commands par
+
+## Faisla: transport / freight supplier ke bill se ALAG (2026-12-24)
+- 0039 (live): kiraya cash (ya chune hue bank) se ada, supplier ka udhaar nahi barhta; maal ki cost mein shamil. Doc field `freight`.
+
+## Step 8b — Purchase Return screen server par (2026-12-24) ✅ (deploy aur screen test baqi)
+- New / Edit (reason lazmi) / Cancel server commands par; raqam = supplier ko di hui qeemat.
+- 956 tests PASS, build OK; live checksum + dry-run OK. Screens browser mein click karke test nahi hui.
+
+## Agla: maalik ka test, phir customer / supplier payments server par
