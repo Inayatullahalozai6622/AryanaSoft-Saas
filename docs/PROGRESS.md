@@ -173,3 +173,19 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 956 tests PASS, build OK; live checksum + dry-run OK. Screens browser mein click karke test nahi hui.
 
 ## Agla: maalik ka test, phir customer / supplier payments server par
+
+## Step 9a — Payments aur Cheques server par (2026-12-24) ✅
+- Faislay: receive aur send ka aik number (PAY-); mila cheque clear par cash ya bank; diya cheque apne bank se; payment bill ke khilaf; cash+bank+cheque aik sath.
+- Migration 0040 (live): `payment_create/update/cancel`, `cheque_settle`, `cheque_page`, `payment_open_bills`; accounts 1020 / 2010.
+- Payment lagi ho to us bill ka edit/cancel band. Clear ya bounce cheque wali payment lock.
+- 971 tests PASS; live checksum + dry-run (rollback) OK. Screens abhi purani.
+
+## Agla: 9b — Customer / Supplier Payment screens server par, naya "Cheques" module (global menu + icon)
+
+## Step 9b — Payment screens aur Cheques module (2026-12-24) ✅ (deploy aur screen test baqi)
+- `src/modules/server-payment.jsx`, `src/lib/paymentApi.ts`: New / Edit / Cancel server par; cash + bank + cheque, discount, through customer, bill allocation.
+- Cheques module (menu + icon): pending / cleared / bounced, Clear / Bounce.
+- Purana payment entry/edit code hata diya; purani entries sirf cancel.
+- Build + lint OK; screens browser mein click karke test nahi hui.
+
+## Baad mein (maalik ka faisla): sab modules ke baad URL routing + har screen ka page-wise data server se
