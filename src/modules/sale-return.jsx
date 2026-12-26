@@ -1,6 +1,6 @@
 // AryanaSoft: module "sale-return" (auto-split from the original single file; code unchanged)
 
-import { cancelSaleReturn, createSaleReturn, paidLines, returnAmount, updateSaleReturn, useReturnVersion } from "../lib/returnApi.ts";
+import { cancelPurchaseReturn, cancelSaleReturn, createSaleReturn, paidLines, returnAmount, updateSaleReturn, useReturnVersion } from "../lib/returnApi.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -297,7 +297,7 @@ export function ReturnHistoryPanel({kind,cur,onNew,onEdit}){
         onClose={()=>setCancelFor(null)} onSubmit={async rs=>{
           if(!cancelFor.serverReturn) return cancelReturnCore(kind,cancelFor.id,rs);
           if(!cancelVersion) return "The server has not answered yet. Please try again.";
-          const r=await cancelSaleReturn(cancelFor.id,cancelVersion,rs); return r.ok?"":r.error;
+          const r=await (kind==="purchase"?cancelPurchaseReturn:cancelSaleReturn)(cancelFor.id,cancelVersion,rs); return r.ok?"":r.error;
         }} onDone={()=>{setCancelFor(null);setTick(n=>n+1);}}/>}
     </div>);
 }

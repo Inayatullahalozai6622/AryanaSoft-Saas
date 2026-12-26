@@ -352,14 +352,15 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
   const dv       = parseFloat(discVal)||0;
   const discAmt  = Math.max(0,Math.min(subTotal,discType==="pct"?subTotal*dv/100:dv));
   const srv      = !!bill.serverPurchase;
-  const [extra,setExtra]   = useState(String(bill.extraCharges||""));
+  const [extra,setExtra]   = useState(String((bill.freight ?? bill.extraCharges) || ""));
+  const [freightBank,setFreightBank] = useState(bill.freightBankId||"");
   const [reason,setReason] = useState("");
   const sending   = useRef(false);
   const openVersion = usePurchaseVersion(bill);
   const billTax   = useSaleTax(srv?DB.getObj("company"):null, DB.get("inventory"), srv?bill:null);
   const extraAmt  = Math.max(0,money(Number(extra)||0));
   const taxNow    = billTax(cart.map(r=>({itemId:r.itemId,qty:qtyNum(r.qty),rate:parseFloat(r.pp)||0})), discAmt);
-  const netTotal  = srv ? money(Math.max(0,money(subTotal)-money(discAmt))+extraAmt+taxNow.added) : Math.max(0,subTotal-discAmt);
+  const netTotal  = srv ? money(Math.max(0,money(subTotal)-money(discAmt))+taxNow.added) : Math.max(0,subTotal-discAmt);
   const cash     = parseFloat(cashAmt)||0;
   const bank     = splitsTotal(bankSplits);
   const netPaid  = r2(cash+bank);
@@ -435,7 +436,7 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
         // a sale price is sent only when it was changed here, so a newer price is not overwritten
         return {itemId:x.itemId, qty:qtyNum(x.qty), rate:parseFloat(x.pp)||0, ...(rp>0&&rp!==(was?.rp||0)?{salePrice:rp}:{}), ...(x.expiry?{expiry:x.expiry}:{})};
       }),
-      discType, discVal:Number(discVal)||0, extra:extraAmt, cash:money(cash), banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
+      discType, discVal:Number(discVal)||0, extra:extraAmt, ...(extraAmt>0&&freightBank?{freightBankId:freightBank}:{}), cash:money(cash), banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
       comments, printSize:bill.printOpt||"", supplierInvoiceNo:supInvNo.trim(),
       ...((soaDateAllowed()?soaDate:bill.soaDate)?{soaDate:soaDateAllowed()?soaDate:bill.soaDate}:{}),
       ...(bill.dueDate?{dueDate:bill.dueDate}:{}), ...(bill.poId?{poId:bill.poId,poNo:bill.poNo}:{})});
@@ -784,9 +785,14 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
                 </div>
                 {srv&&(
                   <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
-                    <span style={{fontSize:13,color:"var(--as-text-2)"}}>Transport / Extra:</span>
+                    <span style={{fontSize:13,color:"var(--as-text-2)"}}>Transport (paid separately):</span>
                     <input value={extra} type="number" min={0} onChange={e=>setExtra(e.target.value)}
                       style={{width:70,height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
+                    <select value={freightBank} onChange={e=>setFreightBank(e.target.value)}
+                      style={{height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,fontSize:12,maxWidth:110}}>
+                      <option value="">from Cash</option>
+                      {(DB.get("banks")||[]).map(x=><option key={x.id} value={x.id}>from {x.name}</option>)}
+                    </select>
                   </div>)}
                 {srv&&taxNow.tax>0&&(
                   <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"var(--as-text-2)",marginBottom:4}}>

@@ -127,7 +127,8 @@ export function PurchaseBillModule({navigate}){
   const [heldOpen,setHeldOpen]=useState(false);
   const [heldTick,setHeldTick]=useState(0);
   const [supInvNo,setSupInvNo]=useState("");
-  const [extra,setExtra]=useState("");          // transport / freight: goes into the cost of the goods
+  const [extra,setExtra]=useState("");          // transport / freight: paid separately, goes into the cost of the goods
+  const [freightBank,setFreightBank]=useState("");   // "" = paid from cash
   const [dupAck,setDupAck]=useState(false);
   const [dueDate,setDueDate]=useState("");
   const [soaDate,setSoaDate]=useState("");
@@ -162,7 +163,7 @@ export function PurchaseBillModule({navigate}){
   const discAmt  = Math.max(0,Math.min(subTotal, discType==="pct" ? subTotal*dv/100 : dv));   // never more than the sub total, never negative
   const extraAmt = Math.max(0,money(Number(extra)||0));
   const taxNow   = billTax(cart.map(r=>({itemId:r.itemId,qty:Number(r.qty)||0,rate:Number(r.pp)||0})), discAmt);
-  const netTotal = money(Math.max(0,subTotal-money(discAmt))+extraAmt+taxNow.added);
+  const netTotal = money(Math.max(0,subTotal-money(discAmt))+taxNow.added);   // transport is NOT on the supplier's bill
   const cash     = Number(cashAmt)||0;
   const bank     = splitsTotal(bankSplits);
   const netPaid  = r2(cash+bank);
@@ -282,13 +283,13 @@ export function PurchaseBillModule({navigate}){
     setCashAmt(""); setBankSplits([]);
     setComments(""); setErrMsg(""); setSuccessMsg(false);
     setItemSearch(""); setSelItem(null); setLowStock("");
-    setSupInvNo(""); setDupAck(false); setExtra(""); setDueDate(""); setSoaDate(""); setFk(k=>k+1); setPoLink(null);
+    setSupInvNo(""); setDupAck(false); setExtra(""); setFreightBank(""); setDueDate(""); setSoaDate(""); setFk(k=>k+1); setPoLink(null);
     ppRef.current=""; rpRef.current=""; sm.reset(); qtyRef.current="1"; setFormResetTick(t=>t+1);
   };
 
   // ── Hold / Resume / Recover (each one is switchable in Settings > Bill Options) ──
   const snapPur=()=>({cart,supSearch,selSupId:selSup?.id||null,isNewSup,phone:supPhoneRef.current,address:supAddressRef.current,
-    discType,discVal,cashAmt,bankSplits,comments,printOpt,supInvNo,extra,dueDate});
+    discType,discVal,cashAmt,bankSplits,comments,printOpt,supInvNo,extra,freightBank,dueDate});
   const applyPur=(sn)=>{
     const inv=DB.get("inventory")||[]; let dropped=0; const rows=[];
     (sn.cart||[]).forEach(r=>{
@@ -305,7 +306,7 @@ export function PurchaseBillModule({navigate}){
     setDiscType(sn.discType||"pct"); setDiscVal(sn.discVal||"");
     setCashAmt(sn.cashAmt||""); setBankSplits(splitsFromSnap(sn));
     setComments(sn.comments||""); setPrintOpt(sn.printOpt||defaultPrintOpt());
-    setSupInvNo(sn.supInvNo||""); setExtra(sn.extra||""); setDupAck(false); setDueDate(sn.dueDate||"");
+    setSupInvNo(sn.supInvNo||""); setExtra(sn.extra||""); setFreightBank(sn.freightBank||""); setDupAck(false); setDueDate(sn.dueDate||"");
     setSelItem(null); setItemSearch(""); setFk(k=>k+1); setErrMsg("");
     return {dropped};
   };
@@ -336,7 +337,7 @@ export function PurchaseBillModule({navigate}){
       autoDraftSave("purchase",snapPur());
     },500);
     return ()=>clearTimeout(t);
-  },[cart,supSearch,discType,discVal,cashAmt,bankSplits,comments,supInvNo,extra]);
+  },[cart,supSearch,discType,discVal,cashAmt,bankSplits,comments,supInvNo,extra,freightBank]);
 
   const quickRef=useRef(null);   // a supplier typed into the bill is created by the SERVER first; the bill then uses the id the server gave
   const quickItemsRef=useRef({});   // the same for a new ITEM typed into the bill, by row
@@ -426,7 +427,7 @@ export function PurchaseBillModule({navigate}){
         return {itemId:r.isNew?quickItemsRef.current[r.rowId].id:r.itemId, qty:qtyNum(r.qty), rate:parseFloat(r.pp)||0,
           ...(rp>0?{salePrice:rp}:{}), ...(ls>0?{lowAlert:ls}:{}), ...(r.expiry?{expiry:r.expiry}:{})};
       }),
-      discType, discVal:dv, extra:extraAmt, cash:money(cash), banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
+      discType, discVal:dv, extra:extraAmt, ...(extraAmt>0&&freightBank?{freightBankId:freightBank}:{}), cash:money(cash), banks:cleanSplits(bankSplits).map(x=>({bankId:x.bankId,amount:money(x.amount)})),
       comments, printSize:printOpt,
       ...(soaDate&&soaDateAllowed()?{soaDate}:{}),
       ...(opts.supInvoice&&supInvNo.trim()?{supplierInvoiceNo:supInvNo.trim()}:{}),
@@ -810,9 +811,14 @@ export function PurchaseBillModule({navigate}){
                       borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
                 </div>
                 <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
-                  <span style={{fontSize:13,color:"var(--as-text-2)"}}>Transport / Extra:</span>
+                  <span style={{fontSize:13,color:"var(--as-text-2)"}}>Transport (paid separately):</span>
                   <input value={extra} type="number" min={0} onChange={e=>setExtra(e.target.value)}
                     style={{width:70,height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 5px",fontSize:13,textAlign:"right"}}/>
+                  <select value={freightBank} onChange={e=>setFreightBank(e.target.value)}
+                    style={{height:24,border:`1px solid ${C.slate[200]}`,borderRadius:6,fontSize:12,maxWidth:110}}>
+                    <option value="">from Cash</option>
+                    {(DB.get("banks")||[]).map(x=><option key={x.id} value={x.id}>from {x.name}</option>)}
+                  </select>
                 </div>
                 {taxNow.tax>0&&(
                   <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:"var(--as-text-2)",marginBottom:4}}>
