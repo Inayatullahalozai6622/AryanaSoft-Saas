@@ -30,7 +30,7 @@ has "refund above the value is refused" "$(RC "{\"requestId\":\"$(rid)\",$(BODY 
 R1=$(rid); R=$(RC "{\"requestId\":\"$R1\",$(BODY 4 100 50)}"); has "supplier owes the price paid, not transport" "$R" '"net": 360'
 ID=$(val "select id from purchase_returns where company_id='$CO'")
 is "stock and value" "$(inv $A stock)/$(value)" "6/570"
-is "cash, bank, we owe less" "$(acc cash)/$(bal)/$(acc payable)" "100/50/-740"
+is "cash, bank, we owe less" "$(acc cash)/$(bal)/$(acc payable)" "50/50/-690"
 is "transport part is a loss" "$(acc stock_loss)" "20"
 is "stock account = engine value" "$(acc stock)" "$(value)"
 is "loss is in the old profit list" "$(val "select (data->>'amount')::float8 from cloud_docs where company_id='$CO' and coll='discounts' and not deleted")" "20"
@@ -40,15 +40,15 @@ has "the screen can ask the version" "$(as $OWNER "select bill_version('$CO','$I
 U(){ as ${2:-$OWNER} "select purchase_return_update('$CO','$ID', \$j\$$1\$j\$::jsonb)"; }
 has "edit needs a reason" "$(U "{\"version\":1,$(BODY 2 0 0)}")" "reason"
 R=$(U "{\"version\":1,\"editReason\":\"wrong qty\",$(BODY 2 0 0),\"discRs\":10}"); has "a return is edited" "$R" '"net": 170'
-is "stock and money follow" "$(inv $A stock)/$(bal)/$(acc cash)/$(acc payable)" "8/0/0/-780"
+is "stock and money follow" "$(inv $A stock)/$(bal)/$(acc cash)/$(acc payable)" "8/0/-50/-730"
 is "loss now has transport and deduction" "$(acc stock_loss)/$(acc stock)" "20/760"
-is "documents are not doubled" "$(n purchase_returns)/$(n discounts)/$(n cashbook)/$(n bank_transactions)" "1/1/0/0"
+is "documents are not doubled" "$(n purchase_returns)/$(n discounts)/$(n cashbook)/$(n bank_transactions)" "1/1/1/0"
 has "old version number refused" "$(U "{\"version\":1,\"editReason\":\"again\",$(BODY 1 0 0)}")" "CONFLICT"
 commit(){ as $OWNER "select cloud_commit('$CO', gen_random_uuid(), '$1'::jsonb)"; }
 has "the old browser path can not delete it" "$(commit "[{\"op\":\"del\",\"coll\":\"purchase_returns\",\"id\":\"$ID\",\"base\":$(val "select rev from cloud_docs where company_id='$CO' and coll='purchase_returns' and id='$ID'")}]")" "SERVER_BILL"
 has "staff without permission can not cancel" "$(as $CASHIER "select purchase_return_cancel('$CO','$ID',2,'xxx')")" "NOT_ALLOWED"
 has "a return is cancelled" "$(as $OWNER "select purchase_return_cancel('$CO','$ID',2,'mistake')")" "cancelled"
-is "everything is back" "$(inv $A stock)/$(value)/$(acc stock)/$(acc stock_loss)/$(acc payable)" "10/950/950/0/-950"
+is "everything is back" "$(inv $A stock)/$(value)/$(acc stock)/$(acc stock_loss)/$(acc payable)" "10/950/950/0/-900"
 is "moved to cancelled returns" "$(n purchase_returns)/$(n cancelled_purchase_returns)/$(n discounts)" "0/1/0"
 # sold goods can not go back to the supplier
 as $OWNER "select sale_create('$CO',jsonb_build_object('requestId','$(rid)','items',jsonb_build_array(jsonb_build_object('itemId','$A','qty',7,'rate',200)),'cash',1400))" >/dev/null

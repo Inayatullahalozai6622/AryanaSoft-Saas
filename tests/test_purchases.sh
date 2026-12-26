@@ -24,14 +24,14 @@ $Q -c "insert into cloud_docs (company_id,coll,id,data,chg) values ('$CO','banks
 
 # 10 rice at 60 and 10 oil at 40 = 1000; discount 100; transport 50
 R1=$(rid); BILL="{\"requestId\":\"$R1\",\"supplierId\":\"$SUP\",\"supplierInvoiceNo\":\"INV-77\",\"items\":[{\"itemId\":\"$A\",\"qty\":10,\"rate\":60,\"salePrice\":80},{\"itemId\":\"$B\",\"qty\":10,\"rate\":40}],\"discType\":\"flat\",\"discVal\":100,\"extra\":50,\"cash\":300,\"banks\":[{\"bankId\":\"bk1\",\"amount\":200}]}"
-R=$(P "$BILL"); has "a purchase is saved" "$R" '"total": 950'
+R=$(P "$BILL"); has "a purchase is saved" "$R" '"total": 900'
 is "stock comes in" "$(inv $A stock)/$(inv $B stock)" "10/10"
 is "landed cost has discount and transport" "$(inv $A cp)/$(inv $B cp)" "57/38"
 is "stock account = engine value" "$(acc stock)" "950"
-is "we paid cash and bank, we owe the rest" "$(acc cash)/$(acc bank)/$(acc payable)" "-300/-200/-450"
+is "we paid cash and bank, we owe the rest" "$(acc cash)/$(acc bank)/$(acc payable)" "-350/-200/-400"
 is "bank balance goes down" "$(val "select (data->>'balance')::float8 from cloud_docs where company_id='$CO' and id='bk1'")" "800"
 is "new sale price on the item" "$(inv $A salePrice)" "80"
-is "documents written" "$(n bills)/$(n cashbook)/$(n bank_transactions)/$(n stock_movements)" "1/1/1/2"
+is "documents written (transport has its own cash line)" "$(n bills)/$(n cashbook)/$(n bank_transactions)/$(n stock_movements)" "1/2/1/2"
 has "same request twice makes one bill" "$(P "$BILL")" '"repeat": true'
 has "same supplier invoice refused" "$(P "${BILL/$R1/$(rid)}")" "already recorded"
 is "a refused bill leaves nothing" "$(inv $A stock)/$(n bills)" "10/1"
@@ -83,6 +83,13 @@ has "used goods: payment can still be corrected" "$(U "{\"version\":2,\"reason\"
 is "...cost of the sale stays" "$(acc cogs)/$(bal)/$(inv $A stock)" "270/1000/5"
 has "staff without permission can not cancel" "$(as $CASHIER "select purchase_cancel('$CO','$ID',3,'xxx')")" "NOT_ALLOWED"
 as $OWNER "select sale_cancel('$CO','$SID',1,'test')" >/dev/null
+# transport paid from a bank
+T=$(P "{\"requestId\":\"$(rid)\",\"supplierId\":\"$SUP\",\"items\":[$(ln $B 2 10)],\"extra\":30,\"freightBankId\":\"bk1\"}")
+has "supplier is owed only for the goods" "$T" '"total": 20'
+is "...the bank paid the transport" "$(bal)" "970"
+TID=$(echo "$T" | sed -E 's/.*"id": "([0-9a-f-]{36})", "no".*/\1/')
+as $OWNER "select purchase_cancel('$CO','$TID',1,'wrong entry')" >/dev/null
+is "cancel brings the transport money back" "$(bal)" "1000"
 has "after the sale is cancelled the purchase can be cancelled" "$(as $OWNER "select purchase_cancel('$CO','$ID',3,'mistake')")" "cancelled"
 is "stock, money, books are back" "$(inv $A stock)/$(bal)/$(acc cash)/$(acc payable)/$(acc stock)" "0/1000/0/0/0"
 is "moved to cancelled bills" "$(val "select count(*) from cloud_docs where company_id='$CO' and id='$ID' and not deleted and coll='cancelled_bills'")" "1"
