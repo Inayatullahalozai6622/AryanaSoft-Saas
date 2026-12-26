@@ -156,3 +156,11 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 927 tests PASS, build OK. Screen browser mein click karke test nahi hui.
 
 ## Agla: maalik ka sale return test, phir 8a Purchase Return server
+
+## Step 8a — Purchase Return server par (2026-12-24) ✅
+- Maalik ne 7b test kiya: theek.
+- Migration 0038 (live): `purchase_returns` + lines + versions; `purchase_return_create/update/cancel`; guard aur `bill_version`.
+- Sirf us purchase ke bache hue lot se (good / damaged). Supplier: ada qeemat + tax (transport nahi); baqi farq `stock_loss` aur P&L ki "Purchase Return Deduction" entry.
+- 953 tests PASS; live checksum + dry-run (rollback) OK.
+
+## Agla: 8b — Purchase Return screen (`src/modules/purchase-return.jsx`, `returnApi.ts`, P&L) in commands par
