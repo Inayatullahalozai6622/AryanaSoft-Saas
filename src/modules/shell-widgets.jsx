@@ -441,7 +441,8 @@ export const MODERN_NAV=[
     {key:"sup_po",label:"Purchase Order",icon:"quote",perm:"purchase_order"},
     {key:"sup_records",label:"Purchase Bills Record",icon:"bills_record",perm:"purchase_records"},
     {key:"purchase_return",label:"Purchase Return",icon:"return_arrow",perm:"purchase_return"},
-    {key:"sup_payment",label:"Supplier Payment",icon:"card",perm:"sup_payment"}]},
+    {key:"sup_payment",label:"Supplier Payment",icon:"card",perm:"sup_payment"},
+    {key:"cheques",label:"Cheques",icon:"cheque",perm:"cust_payment"}]},
   {group:"Parties",items:[
     {key:"customers",label:"Customers",icon:"customers",perm:"customers"},
     {key:"suppliers",label:"Suppliers",icon:"truck",perm:"suppliers"},
@@ -571,6 +572,7 @@ export function ModernDashboard({navigate,initial}) {
 export const GLOBAL_MODULES = [
   {key:"banks",    label:"Banks",      icon:"bank"},
   {key:"cashbook", label:"Cashbook",   icon:"cashbook"},
+  {key:"cheques",  label:"Cheques",    icon:"cheque"},
   {key:"areas",    label:"Area List",  icon:"area"},
   {key:"reports",  label:"Reports",    icon:"reports"},
   {key:"pl_report",label:"Profit & Loss",icon:"trend_bars"},

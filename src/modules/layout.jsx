@@ -1,6 +1,6 @@
 // AryanaSoft: module "layout" (auto-split from the original single file; code unchanged)
 
-import { ArrowDownCircle, ArrowUpCircle, BarChart3, BookOpen, Building2, CalendarCheck, Clipboard, DollarSign, FileText, Gauge, HandCoins, Info, Landmark, LayoutGrid, MapPin, PieChart, ReceiptText, RefreshCw, RotateCcw, Scale, Settings, ShoppingCart, SquarePen, TrendingUp, Truck, Users, Wallet } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, BarChart3, BookOpen, Building2, CalendarCheck, Clipboard, DollarSign, FileText, Gauge, HandCoins, Info, Landmark, LayoutGrid, MapPin, PieChart, ReceiptText, RefreshCw, RotateCcw, Scale, Settings, ScrollText, ShoppingCart, SquarePen, TrendingUp, Truck, Users, Wallet } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 
 // Top-right slot of the breadcrumb row: a page (the dashboard) may place its own controls there.
@@ -242,6 +242,7 @@ export const QUICK_ICONS = {
   cart_plus:         ReceiptText,
   quote:              SquarePen,
   card:               HandCoins,
+  cheque:             ScrollText,
   return_arrow:       RotateCcw,
   calendar_check:     CalendarCheck,
   arrow_down_circle:  ArrowDownCircle,

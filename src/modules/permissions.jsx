@@ -34,7 +34,7 @@ export const PERM_FEAT={};
 
 const NAV_PERM={shifts:"shifts.view",cust_dashboard:"dashboard.view",sup_dashboard:"dashboard.view",daily_act:"daily_act.view",hotkeys:"hotkeys.view",sysinfo:"sysinfo.view",other:"other.view",
   cust_bill:"sale.add",cust_records:"sale.view",sale_return:"sale_return.view",cust_payment:"cust_payment.view",quotation:"quotation.view",
-  sup_bill:"purchase.add",sup_records:"purchase.view",sup_po:"purchase_order.view",purchase_return:"purchase_return.view",sup_payment:"sup_payment.view",
+  sup_bill:"purchase.add",sup_records:"purchase.view",sup_po:"purchase_order.view",purchase_return:"purchase_return.view",sup_payment:"sup_payment.view",cheques:"cust_payment.view",
   customers:"customers.view",suppliers:"suppliers.view",total_suppliers:"suppliers.view",cust_soa:"cust_soa.view",sup_soa:"sup_soa.view",
   debit_list:"debit_credit.view",credit_list:"debit_credit.view",sup_credit:"debit_credit.view",sup_debit:"debit_credit.view",areas:"areas.view",
   inventory:"inventory.view",cashbook:"cashbook.view",banks:"banks.view",expenses:"expenses.view",assets:"assets.view",dasti:"dasti.view",

@@ -1,5 +1,6 @@
 // AryanaSoft: module "financial-reports" (auto-split from the original single file; code unchanged)
 
+import { ChequesModule } from "./server-payment.jsx";
 import { Component, useState } from "react";
 import { ShiftsModule, StaffModule } from "./app-shell.jsx";
 import { AreaListModule } from "./area.jsx";
@@ -1267,6 +1268,7 @@ export function renderModule(key, nav) {
     case "credit_list":    return <CustomerDebitCreditModule defaultTab="credit" navigate={nav}/>;
     case "sup_soa":        return <SupplierSOA navigate={nav}/>;
     case "sup_payment":    return <SupplierPaymentModule navigate={nav}/>;
+    case "cheques":        return <ChequesModule/>;
     case "other":          return <OtherModule navigate={nav}/>;
     case "investment":     return <InvestmentModule navigate={nav}/>;
     case "withdrawal":     return <WithdrawalModule navigate={nav}/>;
