@@ -189,3 +189,13 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Build + lint OK; screens browser mein click karke test nahi hui.
 
 ## Baad mein (maalik ka faisla): sab modules ke baad URL routing + har screen ka page-wise data server se
+
+## Payment screen: aik panel (2026-12-24)
+- Party search + form + party info + Save aik hi panel mein; list kam az kam 1 harf likhne par; "through customer" mein bhi search; upar cash / bank balances.
+
+## Step 10a — Expenses aur Banks server par (2026-12-24) ✅
+- Migration 0041 (live): `expense_create/update/cancel`, categories, `transfer_create/cancel`, `cash_opening_set`, bank opening journal mein. Cash / bank minus BLOCK.
+- Fix: payments ka ref `ppay-` (purani Banks screen `pay-` ko apna samajhti thi). Purani `tests/test_payments.sh` wapas; nayi `test_party_payments.sh`.
+- 1017 tests PASS; live checksum + dry-run (rollback) OK.
+
+## Agla: 10b — Expenses aur Banks screens in commands par ("Fix balances" hatana, opening cash ka button)
