@@ -18,13 +18,67 @@ const Field = ({ label, children }) => (<label style={{ display: "block", fontSi
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 10 };
 const card = { background: "#fff", border: `1px solid ${C.slate[200]}`, borderRadius: 10, padding: 14, marginTop: 12 };
 
+// One box: type a name or phone number, pick from the list (arrow keys + Enter work too)
+function PartySearch({ parties, value, onPick, placeholder }) {
+  const [text, setText] = useState(null);          // null = not typing, show the selected name
+  const [at, setAt] = useState(0);
+  const picked = parties.find(p => p.id === value);
+  const words = (text || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const digits = (text || "").replace(/\D/g, "");
+  const hits = text === null ? [] : parties.filter(p => {
+    const name = (p.name || "").toLowerCase(), phone = String(p.phone || "").replace(/\D/g, "");
+    return words.every(w => name.includes(w)) || (digits.length >= 3 && phone.includes(digits));
+  }).slice(0, 30);
+  const choose = p => { onPick(p.id); setText(null); };
+  const key = e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setAt(a => Math.min(a + 1, hits.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setAt(a => Math.max(a - 1, 0)); }
+    else if (e.key === "Enter" && hits[at]) { e.preventDefault(); choose(hits[at]); }
+    else if (e.key === "Escape") setText(null);
+  };
+  return (
+    <div style={{ position: "relative" }}>
+      <input style={box} value={text === null ? (picked?.name || "") : text} placeholder={placeholder} autoComplete="off"
+        onFocus={e => { setText(""); setAt(0); e.target.select(); }} onBlur={() => setText(null)} onKeyDown={key}
+        onChange={e => { setText(e.target.value); setAt(0); }} />
+      {text !== null && (
+        <div style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: 36, maxHeight: 260, overflowY: "auto", background: "#fff", border: `1px solid ${C.slate[200]}`, borderRadius: 6, boxShadow: "0 8px 24px rgba(0,0,0,.12)" }}>
+          {hits.length === 0 ? <div style={{ padding: 10, fontSize: 12.5, color: "var(--as-text-3)" }}>No match found.</div>
+            : hits.map((p, i) => (
+              <div key={p.id} onMouseDown={e => { e.preventDefault(); choose(p); }} onMouseEnter={() => setAt(i)}
+                style={{ padding: "7px 10px", cursor: "pointer", fontSize: 13, background: i === at ? C.slate[100] : "transparent", display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--as-text)" }}>{p.name}</span><span style={{ color: "var(--as-text-3)" }}>{p.phone || ""}</span>
+              </div>))}
+        </div>)}
+    </div>);
+}
+
+// Cash in hand and every bank, as they are now
+function MoneyNow({ cur }) {
+  const cash = (DB.get("cashbook") || []).reduce((s, e) => s + (e.type === "in" ? 1 : -1) * (Number(e.amount) || 0), 0);
+  const items = [["Cash", cash], ...(DB.get("banks") || []).filter(b => b.status !== "inactive").map(b => [b.name, Number(b.balance) || 0])];
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+      {items.map(([name, v], i) => (
+        <div key={i} style={{ background: "#fff", border: `1px solid ${C.slate[200]}`, borderRadius: 8, padding: "6px 12px", minWidth: 120 }}>
+          <div style={{ fontSize: 11.5, color: "var(--as-text-3)" }}>{name}</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: v < 0 ? C.red[600] : "var(--as-text)" }}>{v < 0 ? "-" : ""}{cur} {fmtAmt(Math.abs(v))}</div>
+        </div>))}
+    </div>);
+}
+
+const Info = ({ label, value, strong }) => (
+  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.slate[100]}`, fontSize: 13 }}>
+    <span style={{ color: "var(--as-text-3)" }}>{label}</span>
+    <span style={{ textAlign: "right", color: "var(--as-text)", fontWeight: strong ? 700 : 500, fontSize: strong ? 15 : 13, overflowWrap: "anywhere" }}>{value || "—"}</span>
+  </div>);
+
 export function ServerPaymentForm({ kind, edit, onDone }) {
   const isC = kind === "customer", cur = DB.getObj("company").currency ?? "Rs.", po = payOpts();
   const parties = (DB.get(isC ? "customers" : "suppliers") || []).filter(p => p.status !== "inactive" || p.id === (isC ? edit?.customerId : edit?.supplierId));
   const banks = DB.get("banks") || [];
   const preset = edit ? (isC ? edit.customerId : edit.supplierId) : navPreset()?.[isC ? "payCustId" : "paySupId"];
   const [partyId, setPartyId] = useState(preset || "");
-  const [find, setFind] = useState("");
   const [mode, setMode] = useState(edit?.mode || (isC ? "receive" : "send"));
   const [cash, setCash] = useState(edit?.cashAmt ? String(edit.cashAmt) : "");
   const [bank, setBank] = useState(edit?.bankAmt ? String(edit.bankAmt) : "");
@@ -66,7 +120,7 @@ export function ServerPaymentForm({ kind, edit, onDone }) {
   }, [partyId, settles]);
 
   const setCheque = (i, k, v) => setCheques(cheques.map((c, j) => j === i ? { ...c, [k]: v } : c));
-  const reset = () => { setCash(""); setBank(""); setBankRef(""); setCheques([]); setDiscount(""); setViaAmt(""); setPick({}); setNote(""); setSoaDate(""); setPartyId(""); setFind(""); setViaId(""); };
+  const reset = () => { setCash(""); setBank(""); setBankRef(""); setCheques([]); setDiscount(""); setViaAmt(""); setPick({}); setNote(""); setSoaDate(""); setPartyId(""); setViaId(""); };
 
   const save = async () => {
     if (sending.current) return;
@@ -99,22 +153,18 @@ export function ServerPaymentForm({ kind, edit, onDone }) {
     } finally { sending.current = false; setBusy(false); }
   };
 
-  const matches = find.trim() ? parties.filter(p => `${p.name} ${p.phone || ""}`.toLowerCase().includes(find.trim().toLowerCase())) : parties;
+  const last = !party ? null : (DB.get(`${kind}_payments`) || []).filter(x => (isC ? x.customerId : x.supplierId) === party.id && x.id !== edit?.id)
+    .sort((x, y) => String(y.createdAt || "").localeCompare(String(x.createdAt || "")))[0];
   return (
     <div>
       {edit && <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}><b>Edit {edit.refNo}</b><Btn variant="ghost" onClick={onDone}>Back</Btn></div>}
+      <MoneyNow cur={cur} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start" }}>
+      <div style={{ flex: "1 1 480px", minWidth: 0 }}>
       <div style={card}>
-        <div style={grid}>
-          <Field label="Search name / phone"><input style={box} value={find} onChange={e => setFind(e.target.value)} placeholder="Type to filter" /></Field>
-          <Field label={isC ? "Customer" : "Supplier"}>
-            <select style={box} value={partyId} onChange={e => { setPartyId(e.target.value); setPick({}); }}>
-              <option value="">Select…</option>
-              {(party && !matches.includes(party) ? [party, ...matches] : matches).slice(0, 200).map(p => <option key={p.id} value={p.id}>{p.name}{p.phone ? ` — ${p.phone}` : ""}</option>)}
-            </select></Field>
-          <Field label="Balance now"><input readOnly style={{ ...box, fontWeight: 700 }} value={party ? money(before) : ""} /></Field>
-          <Field label="Balance after this"><input readOnly style={{ ...box, fontWeight: 700 }} value={party && total > 0 ? money(after) : ""} /></Field>
-        </div>
-        {party && <div style={{ fontSize: 12.5, color: "var(--as-text-3)", marginTop: 6 }}>{[party.phone, party.area, party.address].filter(Boolean).join(" · ")}</div>}
+        <Field label={isC ? "Customer (search by name or phone)" : "Supplier (search by name or phone)"}>
+          <PartySearch parties={parties} value={partyId} onPick={id => { setPartyId(id); setPick({}); }} placeholder="Type a name or phone…" />
+        </Field>
       </div>
       <div style={card}>
         <div style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
@@ -171,6 +221,18 @@ export function ServerPaymentForm({ kind, edit, onDone }) {
         <PayPrintRow value={printSize} onChange={setPrintSize} />
         <Btn variant="primary" size="md" disabled={busy} onClick={save}>{busy ? "Saving…" : edit ? "Save changes" : "Save payment"}</Btn>
         {msg.text && <span style={{ fontSize: 13, color: msg.type === "ok" ? C.green[700] : C.red[600] }}>{msg.text}</span>}
+      </div>
+      </div>
+      <div style={{ flex: "0 1 300px", minWidth: 260, position: "sticky", top: 8, ...card }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>{isC ? "Customer" : "Supplier"} Info</div>
+        <Info label="Name" value={party?.name} />
+        <Info label="Phone" value={party?.phone} />
+        <Info label="Area" value={party?.area} />
+        <Info label="Address" value={party?.address} />
+        <Info label="Last payment" value={last ? `${money(last.amount || 0)} · ${fmtDate(last.date)} · ${last.mode === "receive" ? "received" : "sent"}` : ""} />
+        <Info label="Old balance" value={party ? money(before) : ""} strong />
+        <Info label="New balance" value={party && total > 0 ? money(after) : ""} strong />
+      </div>
       </div>
     </div>);
 }
