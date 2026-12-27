@@ -25,7 +25,7 @@ function PartySearch({ parties, value, onPick, placeholder }) {
   const picked = parties.find(p => p.id === value);
   const words = (text || "").toLowerCase().split(/\s+/).filter(Boolean);
   const digits = (text || "").replace(/\D/g, "");
-  const hits = text === null ? [] : parties.filter(p => {
+  const hits = !(text || "").trim() ? [] : parties.filter(p => {
     const name = (p.name || "").toLowerCase(), phone = String(p.phone || "").replace(/\D/g, "");
     return words.every(w => name.includes(w)) || (digits.length >= 3 && phone.includes(digits));
   }).slice(0, 30);
@@ -41,7 +41,7 @@ function PartySearch({ parties, value, onPick, placeholder }) {
       <input style={box} value={text === null ? (picked?.name || "") : text} placeholder={placeholder} autoComplete="off"
         onFocus={e => { setText(""); setAt(0); e.target.select(); }} onBlur={() => setText(null)} onKeyDown={key}
         onChange={e => { setText(e.target.value); setAt(0); }} />
-      {text !== null && (
+      {!!(text || "").trim() && (
         <div style={{ position: "absolute", zIndex: 30, left: 0, right: 0, top: 36, maxHeight: 260, overflowY: "auto", background: "#fff", border: `1px solid ${C.slate[200]}`, borderRadius: 6, boxShadow: "0 8px 24px rgba(0,0,0,.12)" }}>
           {hits.length === 0 ? <div style={{ padding: 10, fontSize: 12.5, color: "var(--as-text-3)" }}>No match found.</div>
             : hits.map((p, i) => (
@@ -155,84 +155,101 @@ export function ServerPaymentForm({ kind, edit, onDone }) {
 
   const last = !party ? null : (DB.get(`${kind}_payments`) || []).filter(x => (isC ? x.customerId : x.supplierId) === party.id && x.id !== edit?.id)
     .sort((x, y) => String(y.createdAt || "").localeCompare(String(x.createdAt || "")))[0];
+  const head = { fontSize: 11.5, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--as-text-3)", margin: "16px 0 8px" };
+  const seg = on => ({ padding: "7px 18px", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 700, borderRadius: 6, background: on ? C.indigo[600] : "transparent", color: on ? "#fff" : "var(--as-text-2)" });
+  const balTile = (label, v, show, color) => (
+    <div style={{ background: "#fff", border: `1px solid ${C.slate[200]}`, borderRadius: 8, padding: "8px 10px" }}>
+      <div style={{ fontSize: 11.5, color: "var(--as-text-3)" }}>{label}</div>
+      <div style={{ fontSize: 17, fontWeight: 800, color: color || "var(--as-text)" }}>{show ? money(v) : "—"}</div>
+    </div>);
   return (
     <div>
       {edit && <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}><b>Edit {edit.refNo}</b><Btn variant="ghost" onClick={onDone}>Back</Btn></div>}
       <MoneyNow cur={cur} />
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start" }}>
-      <div style={{ flex: "1 1 480px", minWidth: 0 }}>
-      <div style={card}>
-        <Field label={isC ? "Customer (search by name or phone)" : "Supplier (search by name or phone)"}>
-          <PartySearch parties={parties} value={partyId} onPick={id => { setPartyId(id); setPick({}); }} placeholder="Type a name or phone…" />
-        </Field>
-      </div>
-      <div style={card}>
-        <div style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
-          <Btn variant={mode === "receive" ? "primary" : "ghost"} onClick={() => setMode("receive")}>Receive</Btn>
-          <Btn variant={mode === "send" ? "primary" : "ghost"} onClick={() => setMode("send")}>Send</Btn>
-          {!isC && <label style={{ fontSize: 13, alignSelf: "center", marginLeft: 8 }}><input type="checkbox" checked={viaOn} onChange={e => setViaOn(e.target.checked)} /> Through a customer</label>}
-        </div>
-        {viaOn ? (
-          <div style={grid}>
-            <Field label="Customer"><select style={box} value={viaId} onChange={e => setViaId(e.target.value)}><option value="">Select…</option>
-              {(DB.get("customers") || []).map(p => <option key={p.id} value={p.id}>{p.name} ({money(calcCustomerDisplayBalance(p.id))})</option>)}</select></Field>
-            <Field label="Amount"><input type="number" min="0" style={box} value={viaAmt} onChange={e => setViaAmt(e.target.value)} /></Field>
+      <div style={{ ...card, padding: 0 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end", padding: 16, borderBottom: `1px solid ${C.slate[100]}` }}>
+          <div style={{ flex: "1 1 280px" }}>
+            <Field label={isC ? "Customer" : "Supplier"}>
+              <PartySearch parties={parties} value={partyId} onPick={id => { setPartyId(id); setPick({}); }} placeholder="Type a name or phone…" />
+            </Field>
           </div>
-        ) : (<>
-          <div style={grid}>
-            <Field label="Cash"><input type="number" min="0" style={box} value={cash} onChange={e => setCash(e.target.value)} /></Field>
-            <Field label="Bank amount"><input type="number" min="0" style={box} value={bank} onChange={e => setBank(e.target.value)} /></Field>
-            {num(bank) > 0 && <Field label="Bank"><select style={box} value={bankId} onChange={e => setBankId(e.target.value)}><option value="">Select…</option>
-              {banks.map(b => <option key={b.id} value={b.id}>{b.name} ({money(b.balance || 0)})</option>)}</select></Field>}
-            {num(bank) > 0 && <Field label="Bank Ref No."><input style={box} value={bankRef} onChange={e => setBankRef(e.target.value)} /></Field>}
+          <div style={{ display: "inline-flex", gap: 2, padding: 3, background: C.slate[100], borderRadius: 8 }}>
+            <button type="button" style={seg(mode === "receive")} onClick={() => setMode("receive")}>Receive</button>
+            <button type="button" style={seg(mode === "send")} onClick={() => setMode("send")}>Send</button>
           </div>
-          {cheques.map((c, i) => (
-            <div key={i} style={{ ...grid, marginTop: 8, padding: 8, background: C.slate[50], borderRadius: 6 }}>
-              <Field label="Cheque No."><input style={box} value={c.no || ""} onChange={e => setCheque(i, "no", e.target.value)} /></Field>
-              <Field label="Amount"><input type="number" min="0" style={box} value={c.amount || ""} onChange={e => setCheque(i, "amount", e.target.value)} /></Field>
-              <Field label="Cheque date"><input type="date" style={box} value={c.date || ""} onChange={e => setCheque(i, "date", e.target.value)} /></Field>
-              {mode === "send"
-                ? <Field label="From our bank"><select style={box} value={c.bankId || ""} onChange={e => setCheque(i, "bankId", e.target.value)}><option value="">Select…</option>{banks.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
-                : <Field label="Party's bank"><input style={box} value={c.drawerBank || ""} onChange={e => setCheque(i, "drawerBank", e.target.value)} /></Field>}
-              <div style={{ alignSelf: "end" }}><Btn variant="ghost" onClick={() => setCheques(cheques.filter((_, j) => j !== i))}>Remove</Btn></div>
-            </div>))}
-          <div style={{ marginTop: 8 }}><Btn variant="ghost" onClick={() => setCheques([...cheques, { date: todayS() }])}>+ Add cheque</Btn></div>
-        </>)}
-        <div style={{ ...grid, marginTop: 10 }}>
-          {settles && <Field label={isC ? "Discount given" : "Discount received"}><input type="number" min="0" style={box} value={discount} onChange={e => setDiscount(e.target.value)} /></Field>}
-          <Field label="Note"><input style={box} value={note} maxLength={200} onChange={e => setNote(e.target.value)} /></Field>
-          {soaDateAllowed() && <Field label="SOA date"><SoaDate value={soaDate} onChange={setSoaDate} /></Field>}
-          {edit && <Field label="Reason for this change (required)"><input style={box} value={reason} onChange={e => setReason(e.target.value)} /></Field>}
         </div>
-        <div style={{ fontWeight: 700, marginTop: 10 }}>Total: {money(total)}{disc > 0 ? ` + discount ${money(disc)}` : ""}</div>
-      </div>
-      {settles && party && (
-        <div style={card}>
-          <label style={{ fontSize: 13 }}><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Settle the oldest bills automatically</label>
-          {bills.length === 0 ? <div style={{ fontSize: 12.5, color: "var(--as-text-3)", marginTop: 6 }}>No unpaid bills. The money stays on the account.</div> : (
-            <div style={{ overflowX: "auto", marginTop: 8 }}>
-              <Tbl headers={["Bill", "Date", "Total", "Unpaid", "Pay"]} colRight={[2, 3, 4]}>
-                {bills.map(b => (<TR key={b.billId}><TD bold>{b.no}</TD><TD>{fmtDate(b.date)}</TD><TD right>{fmtAmt(b.total)}</TD><TD right>{fmtAmt(b.open)}</TD>
-                  <TD right>{auto ? "auto" : <input type="number" min="0" style={{ ...box, width: 100, height: 28, textAlign: "right" }} value={pick[b.billId] || ""} onChange={e => setPick({ ...pick, [b.billId]: e.target.value })} />}</TD></TR>))}
-              </Tbl>
-            </div>)}
-        </div>)}
-      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
-        <PayPrintRow value={printSize} onChange={setPrintSize} />
-        <Btn variant="primary" size="md" disabled={busy} onClick={save}>{busy ? "Saving…" : edit ? "Save changes" : "Save payment"}</Btn>
-        {msg.text && <span style={{ fontSize: 13, color: msg.type === "ok" ? C.green[700] : C.red[600] }}>{msg.text}</span>}
-      </div>
-      </div>
-      <div style={{ flex: "0 1 300px", minWidth: 260, position: "sticky", top: 8, ...card }}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>{isC ? "Customer" : "Supplier"} Info</div>
-        <Info label="Name" value={party?.name} />
-        <Info label="Phone" value={party?.phone} />
-        <Info label="Area" value={party?.area} />
-        <Info label="Address" value={party?.address} />
-        <Info label="Last payment" value={last ? `${money(last.amount || 0)} · ${fmtDate(last.date)} · ${last.mode === "receive" ? "received" : "sent"}` : ""} />
-        <Info label="Old balance" value={party ? money(before) : ""} strong />
-        <Info label="New balance" value={party && total > 0 ? money(after) : ""} strong />
-      </div>
+        <div style={{ display: "flex", flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 460px", minWidth: 0, padding: "0 16px 16px" }}>
+            <div style={head}>Money</div>
+            {!isC && <label style={{ fontSize: 13, display: "block", marginBottom: 8 }}><input type="checkbox" checked={viaOn} onChange={e => setViaOn(e.target.checked)} /> Through a customer</label>}
+            {viaOn ? (
+              <div style={grid}>
+                <Field label="Customer"><PartySearch parties={DB.get("customers") || []} value={viaId} onPick={setViaId} placeholder="Type a name or phone…" />
+                  {viaId && <div style={{ fontSize: 11.5, marginTop: 3, color: "var(--as-text-3)" }}>Balance {money(calcCustomerDisplayBalance(viaId))}</div>}</Field>
+                <Field label="Amount"><input type="number" min="0" style={box} value={viaAmt} onChange={e => setViaAmt(e.target.value)} /></Field>
+              </div>
+            ) : (<>
+              <div style={grid}>
+                <Field label="Cash"><input type="number" min="0" style={box} value={cash} onChange={e => setCash(e.target.value)} /></Field>
+                <Field label="Bank amount"><input type="number" min="0" style={box} value={bank} onChange={e => setBank(e.target.value)} /></Field>
+                {num(bank) > 0 && <Field label="Bank"><select style={box} value={bankId} onChange={e => setBankId(e.target.value)}><option value="">Select…</option>
+                  {banks.map(b => <option key={b.id} value={b.id}>{b.name} ({money(b.balance || 0)})</option>)}</select></Field>}
+                {num(bank) > 0 && <Field label="Bank Ref No."><input style={box} value={bankRef} onChange={e => setBankRef(e.target.value)} /></Field>}
+              </div>
+              {cheques.map((c, i) => (
+                <div key={i} style={{ ...grid, marginTop: 8, padding: 10, background: C.slate[50], borderRadius: 8 }}>
+                  <Field label="Cheque No."><input style={box} value={c.no || ""} onChange={e => setCheque(i, "no", e.target.value)} /></Field>
+                  <Field label="Amount"><input type="number" min="0" style={box} value={c.amount || ""} onChange={e => setCheque(i, "amount", e.target.value)} /></Field>
+                  <Field label="Cheque date"><input type="date" style={box} value={c.date || ""} onChange={e => setCheque(i, "date", e.target.value)} /></Field>
+                  {mode === "send"
+                    ? <Field label="From our bank"><select style={box} value={c.bankId || ""} onChange={e => setCheque(i, "bankId", e.target.value)}><option value="">Select…</option>{banks.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
+                    : <Field label="Party's bank"><input style={box} value={c.drawerBank || ""} onChange={e => setCheque(i, "drawerBank", e.target.value)} /></Field>}
+                  <div style={{ alignSelf: "end" }}><Btn variant="ghost" onClick={() => setCheques(cheques.filter((_, j) => j !== i))}>Remove</Btn></div>
+                </div>))}
+              <div style={{ marginTop: 8 }}><Btn variant="ghost" onClick={() => setCheques([...cheques, { date: todayS() }])}>+ Add cheque</Btn></div>
+            </>)}
+            <div style={head}>Details</div>
+            <div style={grid}>
+              {settles && <Field label={isC ? "Discount given" : "Discount received"}><input type="number" min="0" style={box} value={discount} onChange={e => setDiscount(e.target.value)} /></Field>}
+              <Field label="Note"><input style={box} value={note} maxLength={200} onChange={e => setNote(e.target.value)} /></Field>
+              {soaDateAllowed() && <Field label="SOA date"><SoaDate value={soaDate} onChange={setSoaDate} /></Field>}
+              {edit && <Field label="Reason for this change (required)"><input style={box} value={reason} onChange={e => setReason(e.target.value)} /></Field>}
+            </div>
+            {settles && party && (<>
+              <div style={head}>Bills</div>
+              <label style={{ fontSize: 13 }}><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Settle the oldest bills automatically</label>
+              {bills.length === 0 ? <div style={{ fontSize: 12.5, color: "var(--as-text-3)", marginTop: 6 }}>No unpaid bills. The money stays on the account.</div> : (
+                <div style={{ overflowX: "auto", marginTop: 8 }}>
+                  <Tbl headers={["Bill", "Date", "Total", "Unpaid", "Pay"]} colRight={[2, 3, 4]}>
+                    {bills.map(b => (<TR key={b.billId}><TD bold>{b.no}</TD><TD>{fmtDate(b.date)}</TD><TD right>{fmtAmt(b.total)}</TD><TD right>{fmtAmt(b.open)}</TD>
+                      <TD right>{auto ? "auto" : <input type="number" min="0" style={{ ...box, width: 100, height: 28, textAlign: "right" }} value={pick[b.billId] || ""} onChange={e => setPick({ ...pick, [b.billId]: e.target.value })} />}</TD></TR>))}
+                  </Tbl>
+                </div>)}
+            </>)}
+          </div>
+          <div style={{ flex: "1 0 270px", maxWidth: "100%", padding: 16, background: C.slate[50], borderLeft: `1px solid ${C.slate[100]}` }}>
+            {!party ? <div style={{ fontSize: 13, color: "var(--as-text-3)" }}>Search a {kind} to see the details here.</div> : (<>
+              <div style={{ fontSize: 16, fontWeight: 800, color: "var(--as-text)", overflowWrap: "anywhere" }}>{party.name}</div>
+              <div style={{ marginTop: 8 }}>
+                <Info label="Phone" value={party.phone} />
+                <Info label="Area" value={party.area} />
+                <Info label="Address" value={party.address} />
+                <Info label="Last payment" value={last ? `${money(last.amount || 0)} · ${fmtDate(last.date)}` : ""} />
+              </div>
+            </>)}
+            <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+              {balTile("Old balance", before, !!party)}
+              {balTile("New balance", after, !!party && total > 0, C.indigo[600])}
+            </div>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "12px 16px", borderTop: `1px solid ${C.slate[200]}` }}>
+          <div style={{ fontSize: 16, fontWeight: 800 }}>Total: {money(total)}{disc > 0 ? <span style={{ fontSize: 13, fontWeight: 500 }}> + discount {money(disc)}</span> : null}</div>
+          <div style={{ flex: 1 }} />
+          {msg.text && <span style={{ fontSize: 13, color: msg.type === "ok" ? C.green[700] : C.red[600] }}>{msg.text}</span>}
+          <PayPrintRow value={printSize} onChange={setPrintSize} />
+          <Btn variant="primary" size="md" disabled={busy} onClick={save}>{busy ? "Saving…" : edit ? "Save changes" : "Save payment"}</Btn>
+        </div>
       </div>
     </div>);
 }
