@@ -5,6 +5,7 @@ OWNER=11111111-1111-1111-1111-111111111111
 S=22222222-2222-2222-2222-222222222222
 CO=aaaaaaaa-0000-0000-0000-000000000001
 F=0; pass(){ echo "PASS  $1"; }; fail(){ echo "FAIL  $1"; F=1; }
+psql -X -q -d aryana -c "truncate journal_lines, journal_entries" >/dev/null 2>&1
 b(){ cat /proc/sys/kernel/random/uuid; }
 $Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms='{}', status='active' where user_id='$S'" >/dev/null
 $Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'; update companies set settings='{}'::jsonb where id='$CO'" >/dev/null
