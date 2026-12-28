@@ -199,3 +199,9 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 1017 tests PASS; live checksum + dry-run (rollback) OK.
 
 ## Agla: 10b — Expenses aur Banks screens in commands par ("Fix balances" hatana, opening cash ka button)
+
+## Step 10b — Expenses aur Banks screens server par (2026-12-24) ✅ (deploy aur screen test baqi)
+- `src/lib/moneyApi.ts`; expense new/edit(reason)/cancel, categories, cash↔bank, bank↔bank, transfer reverse server par.
+- "Fix balances" button hataya; "Opening Cash" button (owner). Build OK; browser mein click test nahi hua.
+
+## Agla: Assets, Investment / Withdrawal, Dasti server par
