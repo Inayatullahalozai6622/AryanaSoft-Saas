@@ -23,7 +23,7 @@ export const PERM_GROUPS=[
   ["Purchases",[["purchase","Purchase Bills","VAEC"],["purchase_order","Purchase Order","VAEC"],["purchase_return","Purchase Return","VAEC"],["sup_payment","Supplier Payment","VAEC"]]],
   ["Parties",[["customers","Customers","VEC"],["suppliers","Suppliers","VEC"],["cust_soa","Customer SOA","V"],["sup_soa","Supplier SOA","V"],["debit_credit","Debit / Credit List","V"],["areas","Area List","VEC"]]],
   ["Inventory",[["inventory","Inventory","VEC"]]],
-  ["Money",[["cashbook","Cashbook","V"],["banks","Banks","VEC"],["expenses","Expenses","VAEC"],["assets","Assets","VAEC"],["dasti","Dasti","VAEC"],["investment","Investment","VEC"],["withdrawal","Withdrawal","VEC"]]],
+  ["Money",[["cashbook","Cashbook","V"],["banks","Banks","VEC"],["expenses","Expenses","VAEC"],["assets","Assets","VAEC"],["investment","Investment","VEC"],["withdrawal","Withdrawal","VEC"]]],
   ["Reports",[["reports","Reports","V"],["profit_loss","Profit & Loss","V"],["financial","Financial","V"]]],
 ];
 
@@ -37,12 +37,12 @@ const NAV_PERM={shifts:"shifts.view",cust_dashboard:"dashboard.view",sup_dashboa
   sup_bill:"purchase.add",sup_records:"purchase.view",sup_po:"purchase_order.view",purchase_return:"purchase_return.view",sup_payment:"sup_payment.view",cheques:"cust_payment.view",
   customers:"customers.view",suppliers:"suppliers.view",total_suppliers:"suppliers.view",cust_soa:"cust_soa.view",sup_soa:"sup_soa.view",
   debit_list:"debit_credit.view",credit_list:"debit_credit.view",sup_credit:"debit_credit.view",sup_debit:"debit_credit.view",areas:"areas.view",
-  inventory:"inventory.view",cashbook:"cashbook.view",banks:"banks.view",expenses:"expenses.view",assets:"assets.view",dasti:"dasti.view",
+  inventory:"inventory.view",cashbook:"cashbook.view",banks:"banks.view",expenses:"expenses.view",assets:"assets.view",
   investment:"investment.view",withdrawal:"withdrawal.view",reports:"reports.view",pl_report:"profit_loss.view",financial:"financial.view"};
 
 export const ROLE_DEFS={
   manager:{label:"Manager",desc:"Runs the shop day to day. Edit and Cancel need the Approval PIN. No Settings, Staff, Investment or Withdrawal.",
-    p:{dashboard:"1",daily_act:"1",hotkeys:"1",other:"1",shifts:"1 1",sale:"1 1 p p",sale_return:"1 1 p p",cust_payment:"1 1 p p",quotation:"1 1 p p",purchase:"1 1 p p",purchase_order:"1 1 p p",purchase_return:"1 1 p p",sup_payment:"1 1 p p",customers:"1 p p",suppliers:"1 p p",cust_soa:"1",sup_soa:"1",debit_credit:"1",areas:"1 p p",inventory:"1 p p",cashbook:"1",banks:"1 0 0",expenses:"1 1 p p",assets:"1 1 p p",dasti:"1 1 p p",reports:"1",profit_loss:"1",financial:"1"}},
+    p:{dashboard:"1",daily_act:"1",hotkeys:"1",other:"1",shifts:"1 1",sale:"1 1 p p",sale_return:"1 1 p p",cust_payment:"1 1 p p",quotation:"1 1 p p",purchase:"1 1 p p",purchase_order:"1 1 p p",purchase_return:"1 1 p p",sup_payment:"1 1 p p",customers:"1 p p",suppliers:"1 p p",cust_soa:"1",sup_soa:"1",debit_credit:"1",areas:"1 p p",inventory:"1 p p",cashbook:"1",banks:"1 0 0",expenses:"1 1 p p",assets:"1 1 p p",reports:"1",profit_loss:"1",financial:"1"}},
   accountant:{label:"Accountant",desc:"Sees everything for accounts and reports; records payments and expenses. Cannot create or change bills.",
     p:{dashboard:"1",daily_act:"1",hotkeys:"1",sale:"1 0 0 0",sale_return:"1 0 0 0",purchase:"1 0 0 0",purchase_return:"1 0 0 0",cust_payment:"1 1 p p",sup_payment:"1 1 p p",customers:"1 0 0",suppliers:"1 0 0",cust_soa:"1",sup_soa:"1",debit_credit:"1",inventory:"1 0 0",cashbook:"1",banks:"1 0 0",expenses:"1 1 p p",assets:"1 1 p p",reports:"1",profit_loss:"1",financial:"1"}},
   cashier:{label:"Cashier",desc:"Makes sale bills, takes customer payments and records expenses. Edit and Cancel need the Approval PIN.",
@@ -144,7 +144,7 @@ export function actionLevel(label){
 }
 
 // Data-level guard: runs inside DB.set for an employee session, so no screen can save what the employee may not do
-const GUARD_FEAT={bills:r=>r.type==="purchase"?"purchase":"sale",customers:"customers",suppliers:"suppliers",inventory:"inventory",banks:"banks",areas:"areas",customer_payments:"cust_payment",supplier_payments:"sup_payment",sale_returns:"sale_return",purchase_returns:"purchase_return",expenses:"expenses",assets:"assets",dasti:"dasti",quotations:"quotation",purchase_orders:"purchase_order"};
+const GUARD_FEAT={bills:r=>r.type==="purchase"?"purchase":"sale",customers:"customers",suppliers:"suppliers",inventory:"inventory",banks:"banks",areas:"areas",customer_payments:"cust_payment",supplier_payments:"sup_payment",sale_returns:"sale_return",purchase_returns:"purchase_return",expenses:"expenses",assets:"assets",quotations:"quotation",purchase_orders:"purchase_order"};
 
 export const PROTECT_KEYS=["auth","security","company","staff_users","year_closings","day_reopen","owner_trail","staff_attendance","staff_advances","staff_salaries"];
 

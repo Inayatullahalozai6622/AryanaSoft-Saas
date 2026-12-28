@@ -213,7 +213,6 @@ export const NAV_ICONS = {
   inventory:    ShoppingCart,
   bills_record: Clipboard,
   customers:    Users,
-  dasti:        RefreshCw,
   expense_ic:   DollarSign,
   asset_ic:     Building2,
   soa:          ReceiptText,

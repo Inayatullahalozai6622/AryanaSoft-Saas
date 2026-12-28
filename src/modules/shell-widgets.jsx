@@ -412,7 +412,6 @@ export const CUST_NAV = [
   {key:"inventory",     label:"Inventory",   icon:"inventory"},
   {key:"cust_records",  label:"Bills Record",icon:"bills_record"},
   {key:"customers",     label:"Customers",   icon:"customers"},
-  {key:"dasti",         label:"Dasti",       icon:"dasti"},
   {key:"expenses",      label:"Expenses",    icon:"expense_ic"},
   {key:"assets",        label:"Assets",      icon:"asset_ic"},
   {key:"cust_soa",      label:"SOA",         icon:"soa"},
@@ -458,7 +457,6 @@ export const MODERN_NAV=[
     {key:"banks",label:"Banks",icon:"bank",perm:"banks"},
     {key:"expenses",label:"Expenses",icon:"expense_ic",perm:"expenses"},
     {key:"assets",label:"Assets",icon:"asset_ic",perm:"assets"},
-    {key:"dasti",label:"Dasti",icon:"dasti",perm:"dasti"},
     {key:"investment",label:"Investment",icon:"wallet",perm:"investment"},
     {key:"withdrawal",label:"Withdrawal",icon:"wallet",perm:"withdrawal"}]},
   {group:"Reports",items:[

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { __set__pendingRecKey, _pendingRecKey, authHash, normRecoveryKey, normUser } from "./auth-crypto.jsx";
 import { cancelBillCore0 } from "./bill-common.jsx";
 import { cancelPaymentCore0 } from "./customer-payment.jsx";
-import { dastiCancelCore0 } from "./dasti.jsx";
 import { genId, localDateS } from "./dates-entries.jsx";
 import { cancelExpenseCore0, reverseCashBankByRefs0 } from "./expenses.jsx";
 import { fmtAmt, fmtDateTime } from "./format-utils.jsx";
@@ -127,7 +126,7 @@ let _cancelCap=null, _cancelDepth=0;
 
 const OWNER_STAMP={id:"owner",name:"Owner"};
 
-const STAMP_KEYS=["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","expenses","assets","dasti","investments","withdrawals"];
+const STAMP_KEYS=["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","expenses","assets","investments","withdrawals"];
 
 export function byStamp(){ const u=CUR_ID?curUser():null; return u?{id:u.id,name:u.name||"Staff"}:OWNER_STAMP; }
 
@@ -230,7 +229,7 @@ export function WasAmt({cur,amount}){ return <div data-can="was" style={{fontSiz
 
 
 export const cancelBillCore=capWrap(cancelBillCore0), cancelPaymentCore=capWrap(cancelPaymentCore0), cancelReturnCore=capWrap(cancelReturnCore0),
-  cancelExpenseCore=capWrap(cancelExpenseCore0), dastiCancelCore=capWrap(dastiCancelCore0), reverseCashBankByRefs=capWrap(reverseCashBankByRefs0);
+  cancelExpenseCore=capWrap(cancelExpenseCore0), reverseCashBankByRefs=capWrap(reverseCashBankByRefs0);
 
 export const DB = {
   get(k)      { return dbLoad()[k] || []; },

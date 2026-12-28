@@ -155,16 +155,6 @@ export function buildCustomerLedger(custId) {
     });
   });
 
-  const dasti = DB.get("dasti") || [];
-  dasti.filter(d => d.customerId === custId).forEach(d => {
-    entries.push({
-      id:"das-"+d.id, date:d.date, createdAt:d.createdAt||d.date, type:"Dasti",
-      ref:d.refNo||"DAS", note:d.note||"",
-      debit:  d.type==="debit"  ? d.amount : 0,
-      credit: d.type==="credit" ? d.amount : 0,
-      sourceType:"dasti", sourceId:d.id,
-    });
-  });
 
   // Standalone notes (added manually via "Add Note") — zero debit/credit, purely informational
   const soaNotes = DB.get("soa_notes") || [];
@@ -355,7 +345,7 @@ export function calcSOABalance(custId, asOn) {
     }
   });
 
-  // Future: sale returns, customer payments, dasti
+  // Future: sale returns, customer payments
   const returns = DB.get("sale_returns") || [];
   returns.filter(r => r.customerId === custId && inRange(r.soaDate||r.date)).forEach(r => {
     // netRefundable = full credit to customer (items total after discount)
@@ -372,11 +362,6 @@ export function calcSOABalance(custId, asOn) {
     }
   });
 
-  const dasti = DB.get("dasti") || [];
-  dasti.filter(d => d.customerId === custId && inRange(d.soaDate||d.date)).forEach(d => {
-    if (d.type === "debit")  bal += (d.amount||0);
-    if (d.type === "credit") bal -= (d.amount||0);
-  });
 
   return bal;
 }

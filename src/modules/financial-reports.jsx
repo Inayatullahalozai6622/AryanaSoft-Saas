@@ -13,7 +13,6 @@ import { BillsRecordModule, CustomerSOA, SOA_CARD, SoaInvoicePrintIcon, SoaStamp
 import { CustomersModule } from "./customers.jsx";
 import { AuditLogModule, DailyActivitiesModule, HealthCheckModule, daCsv } from "./daily-activities.jsx";
 import { CustomerDashboard, DashCard, DashGuard, DashKpi, DashLine, DashToggle, SupplierDashboard, _pct, dashKpiGrid, daysBetween, navPreset, presetTab } from "./dashboard.jsx";
-import { DastiModule } from "./dasti.jsx";
 import { isoToLocalDate, todayS } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
 import { CustomerDebitCreditModule } from "./debit-credit-lists.jsx";
@@ -95,25 +94,8 @@ function FinancialModule() {
       const b = calcSupplierDisplayBalance(sup.id, asOn); return s + (b<0?Math.abs(b):0);
     },0);
 
-    // Dasti receivables/payables — cash-kind valued at their recorded amount;
-    // stock-kind (previously completely excluded here, even though giving away
-    // stock DOES reduce Inventory Value above — a silent Assets leak with nothing
-    // to balance it) now valued at the item's cost price for the outstanding qty,
-    // so the value leaving Inventory is matched by an equal Receivable appearing here.
-    const dastiAll = (DB.get("dasti")||[]).filter(d=>d.status!=="closed"&&inRange(d.date));
-    const dastiInv = DB.get("inventory")||[];
-    const dastiValue = (d) => {
-      if(d.kind==="cash") return Math.max(0,(d.amount||0)-(d.returned||0));
-      const item = dastiInv.find(i=>i.id===d.itemId);
-      const outstandingQty = Math.max(0,(d.qty||0)-(d.returned||0));
-      const unit = d.direction==='out' ? (d.unitCost ?? item?.cp ?? item?.purchasePrice ?? 0) : (d.lotCost ?? item?.cp ?? item?.purchasePrice ?? 0);
-      return outstandingQty * unit;
-    };
-    const dastiReceivable = dastiAll.filter(d=>d.direction==="out").reduce((s,d)=>s+dastiValue(d),0);
-    const dastiPayable    = dastiAll.filter(d=>d.direction==="in" ).reduce((s,d)=>s+dastiValue(d),0);
-
-    const totalReceivable = custReceivable + supReceivable + dastiReceivable;
-    const totalPayable    = custPayable    + supPayable    + dastiPayable;
+    const totalReceivable = custReceivable + supReceivable;
+    const totalPayable    = custPayable    + supPayable   ;
 
     // ── 3. Inventory Value (at cost price) ───────────────────
     // Inactive items stay in: "its history and stock value stay in the reports" (Item delete dialog). A past date uses the stock as it stood on that date.
@@ -190,8 +172,8 @@ function FinancialModule() {
 
     return {
       cashBal, bankDetails, totalBankBal, totalLiquid,
-      custReceivable, supReceivable, dastiReceivable, totalReceivable,
-      custPayable,    supPayable,    dastiPayable,    totalPayable,
+      custReceivable, supReceivable, totalReceivable,
+      custPayable,    supPayable,       totalPayable,
       inventoryValue, damagedValue, activeAssets:activeAssets.length, activeAssetsList:activeAssets, assetsValue,
       totalAssets, totalLiabilities, netWorth,
       investments, withdrawals, netProfit, ownerEquity, openingStockCapital, openingBankCapital, openingPartyCapital,
@@ -292,9 +274,9 @@ function FinancialModule() {
         <Card label="Liquid Funds" value={snap.totalLiquid} color={blue}
           sub={`Cash + ${snap.bankDetails.length} Bank(s)`}/>
         <Card label="Total Receivables" value={snap.totalReceivable} color="#059669"
-          sub="Customer + Supplier + Dasti"/>
+          sub="Customer + Supplier"/>
         <Card label="Total Payables" value={snap.totalPayable} color="#dc2626"
-          sub="Customer + Supplier + Dasti"/>
+          sub="Customer + Supplier"/>
         <Card label="Net Worth" value={snap.netWorth}
           color={snap.netWorth>=0?blue:"#dc2626"}
           sub={snap.netWorth>=0?"Healthy Position":"Liabilities Exceed Assets"}/>
@@ -1253,7 +1235,6 @@ export function renderModule(key, nav) {
     case "cust_records":   return <BillsRecordModule navigate={nav}/>;
     case "cust_payment":   return <CustomerPaymentModule navigate={nav}/>;
     case "sale_return":    return <SaleReturnModule/>;
-    case "dasti":          return <DastiModule/>;
     case "expenses":       return <ExpensesModule/>;
     case "assets":         return <AssetsModule/>;
     case "cust_soa":       return <CustomerSOA navigate={nav}/>;

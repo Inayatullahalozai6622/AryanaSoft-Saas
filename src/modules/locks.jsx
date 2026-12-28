@@ -15,7 +15,7 @@ import { plCalc } from "./profit-loss.jsx";
 // history of those entries is not shown, so they look exactly like the original entries.
 export const REOPEN_MIN=30;
 
-export const TRAIL_KEYS=["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","expenses","assets","dasti","quotations","discounts"];
+export const TRAIL_KEYS=["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","expenses","assets","quotations","discounts"];
 
 export let _trailShadow=null;
 
@@ -82,7 +82,7 @@ export function dayClose(date,opt){ const issues=dayLockCheck(); const c=compute
   L.push({date,closedAt:new Date().toISOString(),cash:c.availableCash,bank:c.availableBank,issues,closedBy:by.name,closedById:by.id,...(opt&&opt.auto?{auto:true}:{})}); DB.set("closed_days",L); return issues; }
 
 // Days before `today` that had any entry and were never closed, oldest first.
-const DAY_ACT_KEYS=["bills","cashbook","bank_transactions","expenses","assets","customer_payments","supplier_payments","sale_returns","purchase_returns","dasti"];
+const DAY_ACT_KEYS=["bills","cashbook","bank_transactions","expenses","assets","customer_payments","supplier_payments","sale_returns","purchase_returns"];
 
 function pendingCloseDays(today){ const act=new Set(); DAY_ACT_KEYS.forEach(k=>{ (DB.get(k)||[]).forEach(r=>{ const d=r&&r.date; if(typeof d==="string"&&d.length===10&&d<today) act.add(d); }); });
   return [...act].filter(d=>!dayIsClosed(d)).sort(); }
@@ -127,7 +127,7 @@ export function yearLockMsg(date){
   return `Financial year ${fyBounds(date).label} is closed, so its entries cannot be changed. The Owner can reopen the year from Settings.`;
 }
 
-const YEAR_KEYS=["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","expenses","assets","dasti","discounts","quotations"];
+const YEAR_KEYS=["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","expenses","assets","discounts","quotations"];
 
 function fnvHash(str){ let h1=0x811c9dc5,h2=0x1b873593; for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1^=c; h1=Math.imul(h1,16777619)>>>0; h2=Math.imul(h2^c,2246822519)>>>0; } return h1.toString(16).padStart(8,"0")+h2.toString(16).padStart(8,"0"); }
 

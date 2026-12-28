@@ -38,7 +38,7 @@ export function cbSource(e){
     [/Cash Deposit|Cash Withdrawal/,"banks",undefined,"Banks"],[/Sale Return/,"sale_return","customer","Sale Return"],
     [/Purchase Return/,"purchase_return","supplier","Purchase Return"],[/Supplier/,"sup_payment","supplier","Supplier Payment"],
     [/Customer/,"cust_payment","customer","Customer Payment"],[/Expense/,"expenses","customer","Expenses"],
-    [/Asset/,"assets","customer","Assets"],[/Dasti/,"dasti","customer","Dasti"]];
+    [/Asset/,"assets","customer","Assets"]];
   for(const [re,key,con,label] of map) if(re.test(t)) return {kind:"module",key,con,label};
   return null;
 }

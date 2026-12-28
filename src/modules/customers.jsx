@@ -39,7 +39,7 @@ export function partyHistory(id){
   const party = (DB.get("customers")||[]).find(c=>c.id===id) || (DB.get("suppliers")||[]).find(sp=>sp.id===id);
   const ids = new Set([id, party?.linkedCustomerId, party?.linkedSupplierId].filter(Boolean));
   let n = 0;
-  ["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","dasti","quotations"].forEach(k=>{
+  ["bills","customer_payments","supplier_payments","sale_returns","purchase_returns","quotations"].forEach(k=>{
     n += (DB.get(k)||[]).filter(r=>ids.has(r.customerId)||ids.has(r.supplierId)).length;
   });
   n += (DB.get("soa_notes")||[]).filter(r=>ids.has(r.partyId)).length;

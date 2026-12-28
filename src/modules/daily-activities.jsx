@@ -63,15 +63,6 @@ export function buildDayRows(o){
       was:num(r.netRefundable)||num(r.cashRefund)+num(r.bankRefund),cancelled:true,note:`Cancelled. Reason: ${r.cancelReason||"—"}`})));
   (DB.get(expCancelKey("expense"))||[]).forEach(e=>push({by:e,date:e.date,createdAt:e.createdAt,cat:"expenses",title:"Expense",account:e.title||"—",
     amount:0,was:num(e.amount),bank:payBank(e),cancelled:true,note:`Cancelled. Reason: ${e.cancelReason||"—"}`}));
-  (DB.get("cancelled_dasti")||[]).filter(d=>d.kind==="cash").forEach(d=>push({by:d,date:d.date,createdAt:d.createdAt,cat:"other",title:`Dasti #${d.refNo}`,
-    account:d.party||"—",amount:0,was:num(d.amount),cancelled:true,note:`Cancelled. Reason: ${d.cancelReason||"—"}`}));
-  // returns
-  (DB.get("sale_returns")||[]).forEach(r=>{
-    push({by:r,date:r.date,createdAt:r.createdAt,cat:"returns",title:`Sale Return #${r.refNo}`,account:r.customerName||"—",
-      amount:num(r.netRefundable)||num(r.cashRefund)+num(r.bankRefund),cashOut:num(r.cashRefund),bankOut:num(r.bankRefund),bank:num(r.bankRefund)>0?bn(r.bankId):"",
-      credit:num(r.netRefundable)||num(r.cashRefund)+num(r.bankRefund),debit:num(r.cashRefund)+num(r.bankRefund),
-      note:r.reason||"",sourceType:"sale_return",sourceId:r.id});
-  });
   (DB.get("purchase_returns")||[]).forEach(r=>{
     push({by:r,date:r.date,createdAt:r.createdAt,cat:"returns",title:`Purchase Return #${r.refNo}`,account:r.supplierName||"—",
       amount:num(r.netRefundable)||num(r.cashRefund)+num(r.bankRefund),cashIn:num(r.cashRefund),bankIn:num(r.bankRefund),bank:num(r.bankRefund)>0?bn(r.bankId):"",
@@ -89,10 +80,7 @@ export function buildDayRows(o){
     const title=p.method==="customer"?(isSend?"Send payment via customer / to supplier":"Received payment via supplier / to customer"):`Supplier Payment #${p.refNo}`;
     push({by:p,date:p.date,createdAt:p.createdAt,cat:"payments",title,account:p.supplierName||"—",amount:num(p.amount),bank:bk,note:p.note||"",...mv(!isSend,num(p.amount),bk)});
   });
-  // dasti (cash only), assets, expenses, investments, withdrawals
-  (DB.get("dasti")||[]).filter(d=>d.kind==="cash").forEach(d=>{
-    push({by:d,date:d.date,createdAt:d.createdAt,cat:"other",title:`Dasti #${d.refNo}`,account:d.party||"—",amount:num(d.amount),note:d.note||"",...mv(d.direction==="in",num(d.amount),"")});
-  });
+  // assets, expenses, investments, withdrawals
   (DB.get("assets")||[]).forEach(a=>{
     const bk=payBank(a);
     push({date:a.date,createdAt:a.createdAt,cat:"other",title:"Asset",account:a.title||"—",amount:num(a.amount),bank:bk,note:a.note||"",...mv(false,num(a.amount),bk)});
@@ -158,7 +146,7 @@ function auditEvents(){
   const defs=[["bills",bill],["cancelled_bills",bill],["customer_payments",p=>({...pay(p),mod:"Customer Payment"})],["supplier_payments",p=>({...pay(p),mod:"Supplier Payment"})],["cancelled_payments",pay],
     ["sale_returns",ret("Sale Return")],["purchase_returns",ret("Purchase Return")],[retCancelKey("sale"),ret("Sale Return")],[retCancelKey("purchase"),ret("Purchase Return")],
     ["expenses",exp("Expense")],[expCancelKey("expense"),exp("Expense")],["assets",exp("Asset")],["investments",exp("Investment")],["withdrawals",exp("Withdrawal")],
-    ["dasti",d=>({mod:"Dasti",ref:d.refNo||"",party:d.party||"",amt:d.amount})],["cancelled_dasti",d=>({mod:"Dasti",ref:d.refNo||"",party:d.party||"",amt:d.amount})]];
+    ];
   const seen=new Set();
   defs.forEach(([k,f])=>L(k).forEach(r=>{ if(!r) return; const m=f(r); const base={...m,key:k+":"+r.id};
     if(r.createdAt&&!seen.has("c"+r.id)){ seen.add("c"+r.id); ev.push({...base,at:r.createdAt,user:(r.createdBy&&r.createdBy.name)||"",action:"Created",detail:r.soaDate?`SOA date ${r.soaDate}`:""}); }

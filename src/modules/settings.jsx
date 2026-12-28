@@ -10,7 +10,6 @@ import { SOA_OPT_DEFAULTS } from "./customer-soa.jsx";
 import { PARTY_OPT_DEFAULTS } from "./customers.jsx";
 import { DA_OPT_DEFAULTS, PL_OPT_DEFAULTS } from "./daily-activities.jsx";
 import { DASH_OPT_DEFAULTS, DASH_PERIODS, getLastBackup, setLastBackup } from "./dashboard.jsx";
-import { DASTI_OPT_DEFAULTS } from "./dasti.jsx";
 import { genId, todayS } from "./dates-entries.jsx";
 import { DB, DB_KEY, dbSnapshotInfo, storageUsage } from "./db.jsx";
 import { saveCompanyOptions } from "../lib/companySettings.ts";
@@ -159,7 +158,7 @@ function CostingSettings({ onBackup, fyMonth, onFyMonth }) {
   // (3) otherwise only on the first day of the Financial Year.
   const items     = DB.get("inventory")||[];
   const zeroStock = items.every(i=>Math.abs(fifoNum(i.stock))<1e-9 && Math.abs(fifoNum(i.dmgStock))<1e-9);
-  const noTxn     = !["bills","stock_movements","sale_returns","purchase_returns","dasti","damaged_scraps"].some(k=>(DB.get(k)||[]).length>0);
+  const noTxn     = !["bills","stock_movements","sale_returns","purchase_returns","damaged_scraps"].some(k=>(DB.get(k)||[]).length>0);
   const dates   = (()=>{
     const f=(y,m)=>`${y}-${String(m+1).padStart(2,"0")}-01`;
     const out=[]; const now=new Date(); const fm=(fyMonth||1)-1;
@@ -322,7 +321,7 @@ function BillPreview({ bo }) {
 // Module key -> Settings section opened by the gear icon in the breadcrumb row
 export const GEAR_MAP={cust_bill:"bills",cust_records:"bills",sup_bill:"bills",sup_records:"bills",sup_po:"bills",
   cust_payment:"payments",sup_payment:"payments",sale_return:"returns",purchase_return:"returns",
-  cashbook:"cashbook",banks:"banks",expenses:"expenses",assets:"expenses",dasti:"dasti",
+  cashbook:"cashbook",banks:"banks",expenses:"expenses",assets:"expenses",
   customers:"parties",suppliers:"parties",total_suppliers:"parties",cust_soa:"parties",sup_soa:"parties",
   cust_dashboard:"dashboard",sup_dashboard:"dashboard",reports:"reports",pl_report:"reports",daily_act:"reports",inventory:"items"};
 
@@ -339,7 +338,6 @@ const SETTINGS_SECTIONS=[
   {id:"cashbook",group:"Money",label:"Cashbook",desc:"Cashbook layout, slip, day report and links.",kw:"cash cashbook slip day report"},
   {id:"banks",group:"Money",label:"Banks",desc:"Bank module rules.",kw:"bank negative balance reverse"},
   {id:"expenses",group:"Money",label:"Expenses & Assets",desc:"Expense and asset rules.",kw:"expense asset category duplicate"},
-  {id:"dasti",group:"Money",label:"Dasti",desc:"Dasti (loan) rules.",kw:"dasti loan borrow lend"},
   {id:"parties",group:"Parties & Reports",label:"Customers & Suppliers",desc:"Party lists and Statement (SOA) options.",kw:"customer supplier party soa statement ledger"},
   {id:"dashboard",group:"Parties & Reports",label:"Dashboard",desc:"Which cards and charts the dashboard shows.",kw:"dashboard cards chart kpi"},
   {id:"reports",group:"Parties & Reports",label:"Reports & P&L",desc:"Reports, Profit & Loss and Daily Activities options.",kw:"report profit loss p&l daily activities day book number colour color plain colourful red green"},
@@ -1048,40 +1046,6 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
               })()}
             </div>
 
-            <div data-sec="dasti" style={sh("dasti",{...gridCard,gridColumn:"1 / -1"})}>
-              <div style={cardTitle}>Dasti Options</div>
-              <div style={helpTx}>Cancel works only on the same day (see Payment Options). Press Save Changes after changing.</div>
-              {(()=>{
-                const dO={...DASTI_OPT_DEFAULTS,...(company.dastiOpts||{})};
-                const setD=(k,v)=>patch({dastiOpts:{...(company.dastiOpts||{}),[k]:v}});
-                const sg=(k,opts)=>(
-                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                    {opts.map(([v,l])=>{ const on=dO[k]===v; return (
-                      <button key={String(v)} type="button" onClick={()=>setD(k,v)}
-                        style={{height:30,padding:"0 14px",borderRadius:6,cursor:"pointer",fontSize:13,fontWeight:600,
-                          border:`1px solid ${on?C.indigo[600]:C.slate[200]}`,background:on?C.indigo[600]:"#fff",color:on?"#fff":C.slate[700]}}>{l}</button>); })}
-                  </div>);
-                const oo=k=>sg(k,[[true,"On"],[false,"Off"]]);
-                const wb=k=>sg(k,[["off","Off"],["warn","Warn"],["block","Block"]]);
-                const rows=[
-                  ["Summary cards","Cash to Receive, Cash to Pay, Net Cash and Open Entries on the Dasti page.",oo("kpi")],
-                  ["Not enough cash to give","Checked when cash is given out. Off, Warn or Block.",wb("funds")],
-                  ["Duplicate Dasti today","Same party, type and amount already saved today. Off, Warn or Block.",wb("dup")],
-                  ["Overdue tag","Marks an open Dasti older than 30 days with OVERDUE.",oo("overdue")],
-                  ["CSV export","Downloads the rows shown on Dasti History.",oo("csv")],
-                  ["Print list","Prints the rows shown on Dasti History.",oo("printList")],
-                  ["Cancel with reason","Row menu > Cancel, and Cancel on a return. Same day only.",oo("cancel")],
-                ];
-                return rows.map(([t,d,ctl])=>(
-                  <div key={t} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,flexWrap:"wrap",padding:"10px 0",borderTop:`1px solid ${C.slate[100]}`}}>
-                    <div style={{flex:"1 1 320px",minWidth:0}}>
-                      <div style={{fontSize:13,fontWeight:600,color:"var(--as-text)"}}>{t}</div>
-                      <div style={{fontSize:13,color:"var(--as-text-2)",marginTop:2}}>{d}</div>
-                    </div>
-                    <div>{ctl}</div>
-                  </div>));
-              })()}
-            </div>
 
             <div data-sec="calculator" style={sh("calculator",{...gridCard,gridColumn:"1 / -1"})}>
               <div style={cardTitle}>Calculator Options</div>
