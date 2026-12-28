@@ -1,3 +1,4 @@
+import { addExpenseCategory, cancelExpense, createExpense, expenseVersion, removeExpenseCategory, updateExpense } from "../lib/moneyApi.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 // AryanaSoft: module "expenses" (auto-split from the original single file; code unchanged)
 
@@ -320,7 +321,7 @@ export function ExpAssetPanel({kind,cur,accent,onEdit,onSaleOut}){
       </div>
       {cancelFor&&<CancelEntryModal title={`Cancel ${isE?"Expense":"Asset"} ${cancelFor.no||""}`} confirmLabel={isE?"Cancel Expense":"Cancel Asset"}
         desc={<>This reverses the {cancelFor.method==="bank"?"bank":"cash"} entry of <b>{cur} {fmtAmt(cancelFor.amount)}</b>. The entry stays in the list as <b>Cancelled</b> with your reason. This cannot be undone.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelExpenseCore(kind,cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(t=>t+1);}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={rs=>isE&&cancelFor.serverRef?cancelExpense(cancelFor.id,null,rs):cancelExpenseCore(kind,cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(t=>t+1);}}/>}
       {cancelSale&&<CancelEntryModal title={`Cancel Sale of ${cancelSale.title}`} confirmLabel="Cancel Sale"
         desc={<>The sale money entry of <b>{cur} {fmtAmt(cancelSale.saleOut?.price)}</b> is reversed and the asset becomes <b>Active</b> again.</>}
         onClose={()=>setCancelSale(null)} onSubmit={rs=>cancelAssetSaleCore(cancelSale.id,rs)} onDone={()=>{setCancelSale(null);setTick(t=>t+1);}}/>}
@@ -414,89 +415,35 @@ function DailyExpensesTab({editReq,onEditDone}) {
     setAmount(""); setErrMsg(""); setEditId(null); setVendor(""); setRefText("");
   };
 
-  // all-or-nothing: if anything fails half-way, every change made by this save is rolled back
-  const addExpense = ()=>{ try{ dbTxn(()=>addExpenseRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const addExpenseRaw = ()=>{
+  // saved by the server only: it checks the money, writes cash / bank and the journal
+  const reqRef=useRef(null);
+  const [editReason,setEditReason]=useState("");
+  const [editVersion,setEditVersion]=useState(null);
+  useEffect(()=>{ setEditReason(""); setEditVersion(null); let on=true;
+    if(editId) expenseVersion(editId).then(r=>{ if(on&&r.ok) setEditVersion(r.data); });
+    return ()=>{ on=false; }; },[editId]);
+  const addExpense = async()=>{
+    if(busyRef.current) return;
     const amt = parseFloat(amount)||0;
     if(!title.trim()){setErrMsg("Please select a category (add one from the Categories tab).");return;}
     if(amt<=0){setErrMsg("Enter a valid amount.");return;}
     if(method==="bank"&&!bankId){setErrMsg("Please select a bank.");return;}
     if(!editId){ const bm=payBlockMsg(chk,po); if(bm){setErrMsg(bm);return;} }
-    if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
-
-    const today = todayS();
-    const detail = title.trim();
-
     if(editId){
-      // EDIT — direct replace, no reversal
-      const all = DB.get("expenses")||[];
-      const idx = all.findIndex(e=>e.id===editId);
-      if(idx===-1){setErrMsg("Expense not found.");return;}
-      const old = all[idx];
-      if(old.staffRef){setErrMsg("This entry belongs to Staff (salary or advance) and cannot be edited here.");return;}
-
-      const ref = `expense-${editId}`;
-      const origDate = old.date || today; // preserve the expense's original date — editing must not shift it
-      const origCreatedAt = old.createdAt || new Date().toISOString(); // preserve original time too
-      // Reverse old cash/bank impact then re-apply with new values
-      const allCash=DB.get("cashbook")||[];
-      const cashKept=allCash.filter(e=>e.ref!==ref);
-      const allBankTx=DB.get("bank_transactions")||[];
-      const oldBankE=allBankTx.filter(e=>e.ref===ref);
-      const bankKept=allBankTx.filter(e=>e.ref!==ref);
-      const banksDB=DB.get("banks")||[];
-      oldBankE.forEach(e=>{
-        const bi=banksDB.findIndex(b=>b.id===e.bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)+e.amount; // undo "out"
-      });
-
-      if(method==="cash"){
-        cashKept.push({id:genId(),type:"out",amount:amt,ref,date:origDate,
-          transaction:"Expense",detail,note,createdAt:origCreatedAt});
-        DB.set("cashbook",cashKept);
-        DB.set("bank_transactions",bankKept);
-        DB.set("banks",banksDB);
-      } else {
-        bankKept.push({id:genId(),bankId,type:"out",amount:amt,ref,date:origDate,
-          transaction:"Expense",detail,note,createdAt:origCreatedAt});
-        const bi=banksDB.findIndex(b=>b.id===bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)-amt;
-        DB.set("cashbook",cashKept);
-        DB.set("bank_transactions",bankKept);
-        DB.set("banks",banksDB);
-      }
-
-      all[idx]={...old,title:title.trim(),note:note.trim(),method,
-        bankId:method==="bank"?bankId:null,
-        bankName:method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-        amount:amt,vendor:vendor.trim(),refText:refText.trim(),updatedAt:new Date().toISOString(),
-        editLog:expLogAdd(old,{title:title.trim(),note:note.trim(),method,amount:amt,vendor:vendor.trim(),refText:refText.trim()})};
-      DB.set("expenses",all);
-    } else {
-      // NEW
-      const id = genId();
-      const ref = `expense-${id}`;
-      const record = {
-        id, title:title.trim(), note:note.trim(), method,
-        bankId: method==="bank"?bankId:null,
-        bankName: method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-        amount:amt, date:today, createdAt:new Date().toISOString(),
-        no:nextExpNo("expense"), vendor:vendor.trim(), refText:refText.trim(),
-      };
-      const all=DB.get("expenses")||[]; all.push(record); DB.set("expenses",all);
-
-      if(method==="cash"){
-        cashbookEntry({type:"out",amount:amt,ref,date:today,
-          transaction:"Expense",detail,note});
-      } else {
-        bankEntry({bankId,type:"out",amount:amt,ref,date:today,
-          transaction:"Expense",detail,note});
-      }
+      if(!(DB.get("expenses")||[]).find(e=>e.id===editId)?.serverRef){setErrMsg("This is an old entry. It can only be cancelled.");return;}
+      if(editReason.trim().length<3){setErrMsg("Write the reason for this change.");return;}
+      if(!editVersion){setErrMsg("The server has not answered yet. Please try again.");return;}
     }
-
-    resetForm();
-    reload();
+    const data={title:title.trim(),note:note.trim(),method,bankId:method==="bank"?bankId:null,amount:Math.round(amt*100)/100,vendor:vendor.trim(),refText:refText.trim()};
+    busyRef.current=true;
+    try{
+      const key=JSON.stringify(data);
+      if(!reqRef.current||reqRef.current.key!==key) reqRef.current={key,id:crypto.randomUUID()};
+      const r=editId ? await updateExpense(editId,{...data,version:editVersion,editReason:editReason.trim()}) : await createExpense({...data,requestId:reqRef.current.id});
+      if(!r.ok){ setErrMsg(r.error); return; }
+      reqRef.current=null; playConfirmSound(); resetForm(); reload(); onEditDone&&onEditDone();
+    }
+    finally{ busyRef.current=false; }
   };
 
   const startEdit = (e)=>{
@@ -566,6 +513,8 @@ function DailyExpensesTab({editReq,onEditDone}) {
               placeholder="0.00" style={fld({width:"100%"})}/>
             <AmountInWords amount={amount} cur={cur}/>
           </div>
+          {editId&&<input value={editReason} onChange={e=>setEditReason(e.target.value)} placeholder="Reason for this change (required)"
+            style={{height:34,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13,minWidth:220,color:"var(--as-text)"}}/>}
           <button onClick={addExpense}
             style={{height:34,padding:"0 18px",background:"#0d9488",color:"#fff",
               border:"none",borderRadius:6,fontSize:13,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
@@ -584,7 +533,7 @@ function DailyExpensesTab({editReq,onEditDone}) {
 
       {cancelFor&&<CancelEntryModal title={`Cancel Expense ${cancelFor.no||""}`} confirmLabel="Cancel Expense"
         desc={<>This reverses the {cancelFor.method==="bank"?"bank":"cash"} entry of <b>{cur} {fmtAmt(cancelFor.amount)}</b>. The expense stays in the Expenses List as <b>Cancelled</b> with your reason.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelExpenseCore("expense",cancelFor.id,rs)} onDone={()=>{setCancelFor(null);reload();}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelFor.serverRef?cancelExpense(cancelFor.id,null,rs):cancelExpenseCore("expense",cancelFor.id,rs)} onDone={()=>{setCancelFor(null);reload();}}/>}
 
       {/* List */}
       <div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}><ByColsBtn onClick={toggleBy}/></div>
@@ -665,24 +614,17 @@ function ExpensesCategoriesTab() {
 
   const reload = ()=>setCats([...DB.get("expense_categories")||[]]);
 
-  const addCategory = ()=>{
+  const addCategory = async()=>{
     if(!title.trim()){setErrMsg("Enter a category title.");return;}
-    const all = DB.get("expense_categories")||[];
-    if(all.some(c=>c.title.toLowerCase()===title.trim().toLowerCase())){
-      setErrMsg("This category already exists.");return;
-    }
-    all.push({id:genId(), title:title.trim(), createdAt:new Date().toISOString()});
-    DB.set("expense_categories",all);
+    const r=await addExpenseCategory(title.trim());
+    if(!r.ok){ setErrMsg(r.error); return; }
     setTitle(""); setErrMsg(""); reload();
   };
-
-  // Removes the category from the list only (dropdowns everywhere read this same
-  // list fresh) — existing expense records that reference this category are never
-  // touched, so past data/reports stay intact.
-  const deleteCategory = (c)=>{
-    DB.set("expense_categories",(DB.get("expense_categories")||[]).filter(x=>x.id!==c.id));
-    setConfirmId(null);
-    reload();
+  // only the list entry is removed; past expenses keep their category name
+  const deleteCategory = async(c)=>{
+    const r=await removeExpenseCategory(c.id);
+    if(!r.ok) setErrMsg(r.error);
+    setConfirmId(null); reload();
   };
 
   return(

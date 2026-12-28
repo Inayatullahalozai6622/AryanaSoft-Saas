@@ -1,5 +1,6 @@
 // AryanaSoft: module "banks" (auto-split from the original single file; code unchanged)
 
+import { cancelTransfer, createTransfer, setOpeningCash } from "../lib/moneyApi.ts";
 import { useRef, useState } from "react";
 import { runCommand } from "../lib/serverCommands.ts";
 import { r2 } from "./bill-common.jsx";
@@ -93,7 +94,6 @@ export function BanksModule({navigate}) {
   });
   const todayIn=Object.values(perBank).reduce((a,p)=>a+(p.rin||0),0), todayOut=Object.values(perBank).reduce((a,p)=>a+(p.rout||0),0);
   // the server recomputes every balance from the ledger
-  const fixBalances=async()=>{ const r=await runCommand("bank_fix_balances",{}); setFixAsk(false); if(!r.ok){ setVMsg(r.error); return; } setVMsg("Balances corrected from history."); reload(); };
   const bNeedle=bq.trim().toLowerCase();
   const visBanks=banks.filter(b=>(bStat==="all"||(bStat==="inactive")===(b.status==="inactive"))
     &&(!bNeedle||`${b.name} ${b.number||""} ${b.accType||""}`.toLowerCase().includes(bNeedle)));
@@ -144,10 +144,7 @@ export function BanksModule({navigate}) {
               <span style={{flex:1}}>{mismatched.length
                 ? `${mismatched.length} bank${mismatched.length>1?"s have":" has"} a balance that does not match its history: ${mismatched.map(b=>b.name).join(", ")}.`
                 : vMsg}</span>
-              {mismatched.length>0 && !fixAsk && <Btn size="xs" onClick={()=>setFixAsk(true)}>Fix balances</Btn>}
-              {mismatched.length>0 && fixAsk && <>
-                <span style={{fontWeight:500}}>Set each balance to the total of its history?</span>
-                <Btn size="xs" onClick={fixBalances}>Confirm</Btn><Btn size="xs" variant="ghost" onClick={()=>setFixAsk(false)}>Cancel</Btn></>}
+              <OpeningCash cur={cur} onDone={reload}/>
             </div>)}
 
           <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:12}}>
@@ -228,6 +225,24 @@ export function BanksModule({navigate}) {
   );
 }
 
+
+// The cash the shop starts with (the server allows the owner only)
+function OpeningCash({ cur, onDone }) {
+  const [open,setOpen]=useState(false); const [amount,setAmount]=useState(""); const [err,setErr]=useState(""); const busy=useRef(false);
+  const now=(DB.get("cashbook")||[]).find(e=>e.ref==="opening-cash");
+  const save=async()=>{ if(busy.current) return; busy.current=true; const r=await setOpeningCash(amount||"0"); busy.current=false;
+    if(!r.ok){ setErr(r.error); return; } setOpen(false); onDone(); };
+  return (<>
+    <Btn size="xs" onClick={()=>{ setAmount(now?String(now.amount):""); setErr(""); setOpen(true); }}>Opening Cash</Btn>
+    {open && <Modal title="Opening Cash" onClose={()=>setOpen(false)} width={380}>
+      <div style={{fontSize:13,marginBottom:8,color:"var(--as-text-2)"}}>Cash in hand when you started. Saving again replaces the old amount.</div>
+      <input type="number" min="0" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={`Amount (${cur})`}
+        style={{width:"100%",height:36,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:14}}/>
+      {err && <div style={{color:C.red[600],fontSize:13,marginTop:6}}>{err}</div>}
+      <div style={{display:"flex",justifyContent:"flex-end",gap:8,marginTop:12}}><Btn variant="ghost" onClick={()=>setOpen(false)}>Back</Btn><Btn variant="primary" onClick={save}>Save</Btn></div>
+    </Modal>}
+  </>);
+}
 
 function AddBankModal({cur,onClose,editBank}) {
   const isEdit = !!editBank;
@@ -380,10 +395,16 @@ function BankHistoryPage({ cur, bank, onBack, navigate }) {
   const refNoOf = t => cbRefNo(t);
   const typeLabel = t => { const s=bkSource(t); return s ? s.label.replace(/ [A-Z]*-?\d.*$/,"") : (t.reversed?"Reversed":""); };
   const openSource = t => { if(!bo.source) return; const s=bkSource(t); if(!s) return; if(s.kind==="bill") setViewBill(s.bill); else navigate&&navigate(s.key,s.con); };
-  const canReverse = t => !t.ghost && bo.reverse && /^(pay|b2b)-/.test(t.ref||"") && !t.reversed && !cancelDayMsg(t.date);
+  const canReverse = t => !t.ghost && bo.reverse && (t.serverRef ? /^(pay-xfer|b2b)-/.test(t.ref||"") : /^(pay|b2b)-/.test(t.ref||"")) && !t.reversed && !cancelDayMsg(t.date);
 
-  const doReverse = () => {
+  const doReverse = async () => {
     const why = revWhy.trim();
+    const row = (DB.get("bank_transactions")||[]).find(x=>x.ref===revFor.ref);
+    if(row?.serverRef){
+      const msg = why ? await cancelTransfer(revFor.ref, why) : "Please write the reason";
+      if(msg){ setRevErr(msg); return; }
+      setRevFor(null); setRevWhy(""); setRevErr(""); setTick(tick+1); return;
+    }
     if(!why){ setRevErr("Please write the reason"); return; }
     { const dm=cancelDayMsg(revFor.date); if(dm){ setRevErr(dm); return; } }
     // would a reversal take any bank below zero? (only when the Negative balance rule is Block)
@@ -616,45 +637,20 @@ function BankPaymentTab({ cur, banks, onDone }) {
   const bankAfter = r2((bank?.balance||0) + (type==="send"?liveAmt:-liveAmt));
   const shopAfter = r2(shopBal + (type==="send"?-liveAmt:liveAmt));
 
-  const save = () => {
+  const req = useRef(null);
+  const save = async () => {
     if (!bankId) { setErr("Select a bank"); return; }
-    const amt = parseFloat(amount);
-    if (!amt || amt <= 0) { setErr("Enter a valid amount"); return; }
-    if (!bank || bank.status==="inactive") { setErr("This bank is inactive"); return; }
+    const amt = Math.round((parseFloat(amount)||0)*100)/100;
+    if (amt <= 0) { setErr("Enter a valid amount"); return; }
     if (busy.current) return;
-    if (type === "received") {
-      const nb = r2((bank.balance||0) - amt);
-      if (nb < 0 && bo.negative !== "off") {
-        if (bo.negative === "block") { setErr(`Not enough balance in ${bank.name}. Available: ${cur} ${fmtAmt(bank.balance||0)}`); return; }
-        const k = `${bankId}|${amt}`;
-        if (warnKey !== k) { setWarnKey(k); setErr(`Warning: this withdrawal makes ${bank.name} negative (-${cur} ${fmtAmt(Math.abs(nb))}). Press Submit again to continue.`); return; }
-      }
-    }
-    busy.current = true; setTimeout(()=>{ busy.current=false; }, 800);
-    const ref  = `pay-${genId()}`;
-
-    if (type === "send") {
-      cashbookEntry({
-        type: "out", amount: amt, ref, date: todayS(),
-        transaction: "Cash Deposit", detail: `Deposited to ${bank?.name||"Bank"}`, note: note.trim(),
-      });
-      bankEntry({
-        bankId, type: "in", amount: amt, ref, date: todayS(),
-        transaction: "Cash Deposit",
-        detail: `Deposited from cash`, note: note.trim(),
-      });
-    } else {
-      bankEntry({
-        bankId, type: "out", amount: amt, ref, date: todayS(),
-        transaction: "Cash Withdrawal",
-        detail: `Withdrawn to cash`, note: note.trim(),
-      });
-      cashbookEntry({
-        type: "in", amount: amt, ref, date: todayS(),
-        transaction: "Cash Withdrawal", detail: `Received from ${bank?.name||"Bank"}`, note: note.trim(),
-      });
-    }
-    setErr(""); setWarnKey(""); setAmount(""); setNote(""); setDone(true);
+    busy.current = true;
+    const data = { from: type==="send"?"cash":bankId, to: type==="send"?bankId:"cash", amount: amt, note: note.trim() };
+    const key = JSON.stringify(data);
+    if (!req.current || req.current.key!==key) req.current = { key, id: crypto.randomUUID() };
+    const r = await createTransfer({ ...data, requestId: req.current.id });
+    busy.current = false;
+    if (!r.ok) { setErr(r.error); return; }
+    req.current = null; setErr(""); setAmount(""); setNote(""); setDone(true);
     onDone();
     setTimeout(()=>setDone(false),2000);
   };
@@ -773,30 +769,21 @@ function BankB2BTab({ cur, banks, onDone }) {
   const fromClosing = (fromBank?.balance||0) - amtNum;
   const toClosing   = (toBank?.balance||0)   + amtNum;
 
-  const save = () => {
+  const req = useRef(null);
+  const save = async () => {
     if (actB.length < 2) { setErr("Need at least 2 active bank accounts"); return; }
     if (fromId === toId)  { setErr("From and To bank cannot be same"); return; }
-    const amt   = parseFloat(amount);
-    if (!amt || amt <= 0) { setErr("Enter a valid amount"); return; }
-    const fromB = banks.find(b => b.id === fromId);
-    const toB   = banks.find(b => b.id === toId);
-    if (!fromB || !toB || fromB.status==="inactive" || toB.status==="inactive") { setErr("Both banks must be active"); return; }
+    const amt = Math.round((parseFloat(amount)||0)*100)/100;
+    if (amt <= 0) { setErr("Enter a valid amount"); return; }
     if (busy.current) return;
-    const nb = r2((fromB.balance||0) - amt);
-    if (nb < 0 && bo.negative !== "off") {
-      if (bo.negative === "block") { setErr(`Not enough balance in ${fromB.name}. Available: ${cur} ${fmtAmt(fromB.balance||0)}`); return; }
-      const k = `${fromId}|${toId}|${amt}`;
-      if (warnKey !== k) { setWarnKey(k); setErr(`Warning: this transfer makes ${fromB.name} negative (-${cur} ${fmtAmt(Math.abs(nb))}). Press Submit again to continue.`); return; }
-    }
-    busy.current = true; setTimeout(()=>{ busy.current=false; }, 800);
-    const ref   = `b2b-${genId()}`;
-
-    bankEntry({ bankId: fromId, type: "out", amount: amt, ref, date: todayS(),
-      transaction: "Bank Transfer", detail: `To ${toB?.name}`, note: note.trim() });
-    bankEntry({ bankId: toId,   type: "in",  amount: amt, ref, date: todayS(),
-      transaction: "Bank Transfer", detail: `From ${fromB?.name}`, note: note.trim() });
-
-    setErr(""); setWarnKey(""); setAmount(""); setNote(""); setDone(true);
+    busy.current = true;
+    const data = { from: fromId, to: toId, amount: amt, note: note.trim() };
+    const key = JSON.stringify(data);
+    if (!req.current || req.current.key!==key) req.current = { key, id: crypto.randomUUID() };
+    const r = await createTransfer({ ...data, requestId: req.current.id });
+    busy.current = false;
+    if (!r.ok) { setErr(r.error); return; }
+    req.current = null; setErr(""); setAmount(""); setNote(""); setDone(true);
     onDone();
     setTimeout(()=>setDone(false),2000);
   };
