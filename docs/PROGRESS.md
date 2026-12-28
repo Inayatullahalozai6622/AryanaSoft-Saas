@@ -205,3 +205,10 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - "Fix balances" button hataya; "Opening Cash" button (owner). Build OK; browser mein click test nahi hua.
 
 ## Agla: Assets, Investment / Withdrawal, Dasti server par
+
+## Step 11a — Investment / Withdrawal, Assets (server) aur Dasti khatam (2026-12-24) ✅
+- Dasti software se nikal di (maalik ka faisla). Repo se `src/modules/dasti.jsx` DELETE karein. Engine aur history labels mein purana dasti code baqi hai (koi data nahi).
+- Migration 0042 (live): `capital_create/change`, `asset_create/change/sell/sale_cancel`; dasti browser writes band. Depreciation abhi nahi (column mojood).
+- 1040 tests PASS; live checksum + dry-run (rollback) OK.
+
+## Agla: 11b — Investment / Withdrawal aur Assets screens in commands par
