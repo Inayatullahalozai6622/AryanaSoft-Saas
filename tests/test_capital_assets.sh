@@ -45,6 +45,11 @@ is "profit is income" "$(cash)/$(acc other_income)" "1150/-150"
 commit(){ as $OWNER "select cloud_commit('$CO', gen_random_uuid(), '$1'::jsonb)"; }
 has "browser can not delete a server asset" "$(commit "[{\"op\":\"del\",\"coll\":\"assets\",\"id\":\"$ID\",\"base\":$(val "select rev from cloud_docs where company_id='$CO' and coll='assets' and id='$ID'")}]")" "SERVER_BILL"
 has "dasti is closed" "$(commit "[{\"op\":\"put\",\"coll\":\"dasti\",\"id\":\"d1\",\"base\":0,\"data\":{\"id\":\"d1\",\"kind\":\"cash\",\"amount\":1}}]")" "ERROR"
+as $OWNER "select asset_create('$CO', jsonb_build_object('requestId','$(rid)','title','Desk','amount',100,'method','cash','vendor','Ali','refText','R1'))" >/dev/null
+D=$(val "select id from shop_assets where company_id='$CO' and title='Desk'")
+is "vendor and reference are kept" "$(val "select (data->>'vendor')||'/'||(data->>'refText') from cloud_docs where company_id='$CO' and coll='assets' and id='$D'")" "Ali/R1"
+as $OWNER "select asset_sell('$CO','$D',1,'{\"price\":80,\"method\":\"cash\",\"buyer\":\"Omar\"}'::jsonb)" >/dev/null
+is "the sale shows loss and buyer" "$(val "select (data->'saleOut'->>'gainLoss')::float8||'/'||(data->'saleOut'->>'buyer') from cloud_docs where company_id='$CO' and coll='assets' and id='$D'")" "-20/Omar"
 is "trial balance is balanced" "$(as $OWNER "select trial_balance('$CO')->>'balanced'")" "true"
 $Q -c "$CLEAN" >/dev/null
 exit $F
