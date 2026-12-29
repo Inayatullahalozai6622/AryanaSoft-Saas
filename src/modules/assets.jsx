@@ -1,9 +1,10 @@
 // AryanaSoft: module "assets" (auto-split from the original single file; code unchanged)
 
+import { cancelAsset, changeAsset, createAsset, expenseVersion, sellAsset } from "../lib/moneyApi.ts";
 import { useEffect, useRef, useState } from "react";
 import { cancelDayMsg, payBlockMsg } from "./customer-payment.jsx";
 import { bankEntry, cashbookEntry, genId, todayS } from "./dates-entries.jsx";
-import { DB, cancelExpenseCore, dbTxn } from "./db.jsx";
+import { DB, dbTxn } from "./db.jsx";
 import { CancelEntryModal, ExpAssetPanel, expCheck, expExtraRow, expLogAdd, expOpts, nextExpNo } from "./expenses.jsx";
 import { DateTimeCell, fmtAmt, fmtDateTime, wrapText } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
@@ -72,87 +73,34 @@ function AssetsTab({editReq,onEditDone,saleReq,onSaleDone}) {
     setBankId(allBanks[0]?.id||""); setAmount(""); setErrMsg(""); setEditId(null); setVendor(""); setRefText("");
   };
 
-  // all-or-nothing: if anything fails half-way, every change made by this save is rolled back
-  const addAsset = ()=>{ try{ dbTxn(()=>addAssetRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const addAssetRaw = ()=>{
-    const amt = parseFloat(amount)||0;
+  // saved by the server only
+  const [reason,setReason]=useState("");
+  const req=useRef(null);
+  const addAsset = async()=>{
+    const amt=Math.round((parseFloat(amount)||0)*100)/100;
     if(!title.trim()){setErrMsg("Please select a category (add one from the Categories tab).");return;}
     if(amt<=0){setErrMsg("Enter a valid amount.");return;}
     if(method==="bank"&&!bankId){setErrMsg("Please select a bank.");return;}
     if(!editId){ const bm=payBlockMsg(chk,po); if(bm){setErrMsg(bm);return;} }
-    if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
-
-    const today = todayS();
-    const detail = title.trim();
-
-    if(editId){
-      const all = DB.get("assets")||[];
-      const idx = all.findIndex(a=>a.id===editId);
-      if(idx===-1){setErrMsg("Asset not found.");return;}
-      const old = all[idx];
-      if(old.status==="sold"){setErrMsg("A sold asset cannot be edited.");return;}
-
-      const ref = `asset-${editId}`;
-      const origDate = old.date || today; // preserve the asset's original purchase date — editing must not shift it
-      const origCreatedAt = old.createdAt || new Date().toISOString(); // preserve original time too
-      const allCash=DB.get("cashbook")||[];
-      const cashKept=allCash.filter(e=>e.ref!==ref);
-      const allBankTx=DB.get("bank_transactions")||[];
-      const oldBankE=allBankTx.filter(e=>e.ref===ref);
-      const bankKept=allBankTx.filter(e=>e.ref!==ref);
-      const banksDB=DB.get("banks")||[];
-      oldBankE.forEach(e=>{
-        const bi=banksDB.findIndex(b=>b.id===e.bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)+e.amount;
-      });
-
-      if(method==="cash"){
-        cashKept.push({id:genId(),type:"out",amount:amt,ref,date:origDate,
-          transaction:"Asset Purchase",detail,note,createdAt:origCreatedAt});
-        DB.set("cashbook",cashKept);
-        DB.set("bank_transactions",bankKept);
-        DB.set("banks",banksDB);
-      } else {
-        bankKept.push({id:genId(),bankId,type:"out",amount:amt,ref,date:origDate,
-          transaction:"Asset Purchase",detail,note,createdAt:origCreatedAt});
-        const bi=banksDB.findIndex(b=>b.id===bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)-amt;
-        DB.set("cashbook",cashKept);
-        DB.set("bank_transactions",bankKept);
-        DB.set("banks",banksDB);
-      }
-
-      all[idx]={...old,title:title.trim(),note:note.trim(),method,
-        bankId:method==="bank"?bankId:null,
-        bankName:method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-        amount:amt,vendor:vendor.trim(),refText:refText.trim(),updatedAt:new Date().toISOString(),
-        editLog:expLogAdd(old,{title:title.trim(),note:note.trim(),method,amount:amt,vendor:vendor.trim(),refText:refText.trim()})};
-      DB.set("assets",all);
-    } else {
-      const id = genId();
-      const ref = `asset-${id}`;
-      const record = {
-        id, title:title.trim(), note:note.trim(), method,
-        bankId: method==="bank"?bankId:null,
-        bankName: method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-        amount:amt, status:"active",
-        date:today, createdAt:new Date().toISOString(),
-        no:nextExpNo("asset"), vendor:vendor.trim(), refText:refText.trim(),
-      };
-      const all=DB.get("assets")||[]; all.push(record); DB.set("assets",all);
-
-      if(method==="cash"){
-        cashbookEntry({type:"out",amount:amt,ref,date:today,
-          transaction:"Asset Purchase",detail,note});
-      } else {
-        bankEntry({bankId,type:"out",amount:amt,ref,date:today,
-          transaction:"Asset Purchase",detail,note});
-      }
+    else{
+      if(!(DB.get("assets")||[]).find(a=>a.id===editId)?.serverRef){setErrMsg("This is an old entry. It can not be changed.");return;}
+      if(reason.trim().length<3){setErrMsg("Write the reason for this change.");return;}
     }
-
-    resetForm();
-    reload();
+    if(busyRef.current) return;
+    busyRef.current=true;
+    const data={title:title.trim(),note:note.trim(),method,bankId:method==="bank"?bankId:null,amount:amt,vendor:vendor.trim(),refText:refText.trim()};
+    try{
+      let r;
+      if(editId){ const v=await expenseVersion(editId); r=v.ok?await changeAsset(editId,v.data,reason.trim(),data):v; }
+      else{
+        const key=JSON.stringify(data);
+        if(!req.current||req.current.key!==key) req.current={key,id:crypto.randomUUID()};
+        r=await createAsset({...data,requestId:req.current.id});
+      }
+      if(!r.ok){ setErrMsg(r.error); return; }
+      req.current=null; setReason(""); resetForm(); reload();
+    }
+    finally{ busyRef.current=false; }
   };
 
   const startEdit = (a)=>{
@@ -226,6 +174,8 @@ function AssetsTab({editReq,onEditDone,saleReq,onSaleDone}) {
               placeholder="0.00" style={fld({width:"100%"})}/>
             <AmountInWords amount={amount} cur={cur}/>
           </div>
+          {editId&&<input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason for this change (required)"
+            style={{height:34,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13,minWidth:220}}/>}
           <button onClick={addAsset}
             style={{height:34,padding:"0 18px",background:"#b45309",color:"#fff",
               border:"none",borderRadius:6,fontSize:13,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
@@ -244,7 +194,7 @@ function AssetsTab({editReq,onEditDone,saleReq,onSaleDone}) {
 
       {cancelFor&&<CancelEntryModal title={`Cancel Asset ${cancelFor.no||""}`} confirmLabel="Cancel Asset"
         desc={<>This reverses the {cancelFor.method==="bank"?"bank":"cash"} entry of <b>{cur} {fmtAmt(cancelFor.amount)}</b>. The asset stays in Assets History as <b>Cancelled</b> with your reason.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelExpenseCore("asset",cancelFor.id,rs)} onDone={()=>{setCancelFor(null);reload();}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelFor.serverRef?cancelAsset(cancelFor.id,rs):"This is an old entry."} onDone={()=>{setCancelFor(null);reload();}}/>}
 
       {/* List */}
       {sorted.length===0
@@ -333,38 +283,20 @@ function AssetSaleOutForm({asset, cur, allBanks, onClose, onSaved}) {
   const fld=(x={})=>({height:34,border:`1px solid ${C.slate[200]}`,borderRadius:6,
     padding:"0 10px",fontSize:13,color:"var(--as-text)",background:"#fff",width:"100%",...x});
 
-  const submitSale = ()=>{
-    const price = parseFloat(salePrice)||0;
+  const submitSale = async()=>{
+    const price=Math.round((parseFloat(salePrice)||0)*100)/100;
     if(price<=0){setErrMsg("Enter a valid sale price.");return;}
     if(method==="bank"&&!bankId){setErrMsg("Please select a bank.");return;}
+    if(!asset.serverRef){setErrMsg("This is an old entry. It can not be sold here.");return;}
     if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
-
-    const today = todayS();
-    const ref = `asset-saleout-${asset.id}`;
-    const detail = `Sale Out — ${asset.title}`;
-
-    if(method==="cash"){
-      cashbookEntry({type:"in",amount:price,ref,date:today,
-        transaction:"Asset Sale Out",detail,note:note.trim()});
-    } else {
-      bankEntry({bankId,type:"in",amount:price,ref,date:today,
-        transaction:"Asset Sale Out",detail,note:note.trim()});
+    busyRef.current=true;
+    try{
+      const v=await expenseVersion(asset.id);
+      const r=v.ok?await sellAsset(asset.id,v.data,{price,method,bankId:method==="bank"?bankId:null,note:note.trim(),buyer:buyer.trim()}):v;
+      if(!r.ok){ setErrMsg(r.error); return; }
+      onSaved();
     }
-
-    const gainLoss = price - (asset.amount||0);
-
-    const all = DB.get("assets")||[];
-    const idx = all.findIndex(a=>a.id===asset.id);
-    if(idx!==-1){
-      all[idx] = {...all[idx], status:"sold",
-        saleOut:{price, method, bankId:method==="bank"?bankId:null,
-          bankName:method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-          note:note.trim(), gainLoss, date:today,
-          ...(buyer.trim()?{buyer:buyer.trim()}:{}), createdAt:new Date().toISOString()}};
-      DB.set("assets", all);
-    }
-    onSaved();
+    finally{ busyRef.current=false; }
   };
 
   return(

@@ -1,4 +1,4 @@
-import { addExpenseCategory, cancelExpense, createExpense, expenseVersion, removeExpenseCategory, updateExpense } from "../lib/moneyApi.ts";
+import { addExpenseCategory, cancelAsset, cancelAssetSale, cancelExpense, createExpense, expenseVersion, removeExpenseCategory, updateExpense } from "../lib/moneyApi.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 // AryanaSoft: module "expenses" (auto-split from the original single file; code unchanged)
 
@@ -321,10 +321,10 @@ export function ExpAssetPanel({kind,cur,accent,onEdit,onSaleOut}){
       </div>
       {cancelFor&&<CancelEntryModal title={`Cancel ${isE?"Expense":"Asset"} ${cancelFor.no||""}`} confirmLabel={isE?"Cancel Expense":"Cancel Asset"}
         desc={<>This reverses the {cancelFor.method==="bank"?"bank":"cash"} entry of <b>{cur} {fmtAmt(cancelFor.amount)}</b>. The entry stays in the list as <b>Cancelled</b> with your reason. This cannot be undone.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>isE&&cancelFor.serverRef?cancelExpense(cancelFor.id,null,rs):cancelExpenseCore(kind,cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(t=>t+1);}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={rs=>!cancelFor.serverRef?cancelExpenseCore(kind,cancelFor.id,rs):isE?cancelExpense(cancelFor.id,null,rs):cancelAsset(cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(t=>t+1);}}/>}
       {cancelSale&&<CancelEntryModal title={`Cancel Sale of ${cancelSale.title}`} confirmLabel="Cancel Sale"
         desc={<>The sale money entry of <b>{cur} {fmtAmt(cancelSale.saleOut?.price)}</b> is reversed and the asset becomes <b>Active</b> again.</>}
-        onClose={()=>setCancelSale(null)} onSubmit={rs=>cancelAssetSaleCore(cancelSale.id,rs)} onDone={()=>{setCancelSale(null);setTick(t=>t+1);}}/>}
+        onClose={()=>setCancelSale(null)} onSubmit={rs=>cancelSale.serverRef?cancelAssetSale(cancelSale.id,rs):cancelAssetSaleCore(cancelSale.id,rs)} onDone={()=>{setCancelSale(null);setTick(t=>t+1);}}/>}
       {viewR&&<ExpViewModal kind={kind} rec={viewR} cur={cur} onClose={()=>setViewR(null)}/>}
     </div>);
 }

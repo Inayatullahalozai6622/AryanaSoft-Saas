@@ -1,10 +1,11 @@
 // AryanaSoft: module "investment-withdrawal" (auto-split from the original single file; code unchanged)
 
+import { changeCapital, createCapital, expenseVersion } from "../lib/moneyApi.ts";
 import { ArrowDownCircle, ArrowUpCircle } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { rangeFromFor } from "./dashboard.jsx";
-import { bankEntry, cashbookEntry, genId, todayS } from "./dates-entries.jsx";
-import { DB, dbTxn } from "./db.jsx";
+import { todayS } from "./dates-entries.jsx";
+import { DB } from "./db.jsx";
 import { DateTimeCell, fmtAmt, fmtDateTime, wrapText } from "./format-utils.jsx";
 import { C } from "./layout.jsx";
 import { buildReportHTML, openPrintWindow } from "./print.jsx";
@@ -152,78 +153,34 @@ function MoneyEntryTab({kind, color, cashType}) {
   const today = todayS();
   const todaysList = list.filter(e=>e.date===today);
 
-  // all-or-nothing: if anything fails half-way, every change made by this save is rolled back
-  const addEntry = ()=>{ try{ dbTxn(()=>addEntryRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const addEntryRaw = ()=>{
-    const amt = parseFloat(amount)||0;
+  // saved by the server only: cash / bank, the journal and the rules are checked there
+  const [reason,setReason]=useState("");
+  const [busy,setBusy]=useState(false);
+  const req=useRef(null);
+  const addEntry = async()=>{
+    if(busy) return;
+    const amt=Math.round((parseFloat(amount)||0)*100)/100;
     if(!title.trim()){setErrMsg("Enter a title.");return;}
     if(amt<=0){setErrMsg("Enter a valid amount.");return;}
     if(method==="bank"&&!bankId){setErrMsg("Please select a bank.");return;}
-
-    const todayD = todayS();
-    const detail = title.trim();
-
+    const data={title:title.trim(),note:note.trim(),method,bankId:method==="bank"?bankId:null,amount:amt};
     if(editId){
-      const all = DB.get(dbKey)||[];
-      const idx = all.findIndex(x=>x.id===editId);
-      if(idx===-1){setErrMsg("Entry not found.");return;}
-      const old = all[idx];
-
-      const ref = `${kind}-${editId}`;
-      const origDate = old.date || todayD; // preserve the entry's original date — editing must not shift it
-      const origCreatedAt = old.createdAt || new Date().toISOString(); // preserve original time too
-      const allCash=DB.get("cashbook")||[];
-      const cashKept=allCash.filter(e=>e.ref!==ref);
-      const allBankTx=DB.get("bank_transactions")||[];
-      const oldBankE=allBankTx.filter(e=>e.ref===ref);
-      const bankKept=allBankTx.filter(e=>e.ref!==ref);
-      const banksDB=DB.get("banks")||[];
-      oldBankE.forEach(e=>{
-        const bi=banksDB.findIndex(b=>b.id===e.bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)+(cashType==="in"?-e.amount:e.amount);
-      });
-
-      if(method==="cash"){
-        cashKept.push({id:genId(),type:cashType,amount:amt,ref,date:origDate,
-          transaction:txLabel,detail,note,createdAt:origCreatedAt});
-        DB.set("cashbook",cashKept);
-        DB.set("bank_transactions",bankKept);
-        DB.set("banks",banksDB);
-      } else {
-        bankKept.push({id:genId(),bankId,type:cashType,amount:amt,ref,date:origDate,
-          transaction:txLabel,detail,note,createdAt:origCreatedAt});
-        const bi=banksDB.findIndex(b=>b.id===bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)+(cashType==="in"?amt:-amt);
-        DB.set("cashbook",cashKept);
-        DB.set("bank_transactions",bankKept);
-        DB.set("banks",banksDB);
-      }
-
-      all[idx]={...old,title:title.trim(),note:note.trim(),method,
-        bankId:method==="bank"?bankId:null,
-        bankName:method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-        amount:amt,updatedAt:new Date().toISOString()};
-      DB.set(dbKey,all);
-    } else {
-      const id = genId();
-      const ref = `${kind}-${id}`;
-      const record = {
-        id, title:title.trim(), note:note.trim(), method,
-        bankId: method==="bank"?bankId:null,
-        bankName: method==="bank"?(allBanks.find(b=>b.id===bankId)?.name||""):null,
-        amount:amt, date:todayD, createdAt:new Date().toISOString(),
-      };
-      const all=DB.get(dbKey)||[]; all.push(record); DB.set(dbKey,all);
-
-      if(method==="cash"){
-        cashbookEntry({type:cashType,amount:amt,ref,date:todayD,transaction:txLabel,detail,note});
-      } else {
-        bankEntry({bankId,type:cashType,amount:amt,ref,date:todayD,transaction:txLabel,detail,note});
-      }
+      if(!(DB.get(dbKey)||[]).find(x=>x.id===editId)?.serverRef){setErrMsg("This is an old entry. It can not be changed.");return;}
+      if(reason.trim().length<3){setErrMsg("Write the reason for this change.");return;}
     }
-
-    resetForm();
-    reload();
+    setBusy(true);
+    try{
+      let r;
+      if(editId){ const v=await expenseVersion(editId); r=v.ok?await changeCapital(editId,v.data,reason.trim(),data):v; }
+      else{
+        const key=JSON.stringify(data);
+        if(!req.current||req.current.key!==key) req.current={key,id:crypto.randomUUID()};
+        r=await createCapital({...data,kind,requestId:req.current.id});
+      }
+      if(!r.ok){ setErrMsg(r.error); return; }
+      req.current=null; setReason(""); resetForm(); reload();
+    }
+    finally{ setBusy(false); }
   };
 
   const startEdit = (e)=>{
@@ -232,27 +189,13 @@ function MoneyEntryTab({kind, color, cashType}) {
     setAmount(String(e.amount)); setErrMsg("");
   };
 
-  // all-or-nothing: if anything fails half-way, every change made by this save is rolled back
-  const deleteEntry = (e)=>{ try{ dbTxn(()=>deleteEntryRaw(e)); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const deleteEntryRaw = (e)=>{
-    const ref = `${kind}-${e.id}`;
-    const allCash=DB.get("cashbook")||[];
-    DB.set("cashbook",allCash.filter(c=>c.ref!==ref));
-    const allBankTx=DB.get("bank_transactions")||[];
-    const oldBankE=allBankTx.filter(b=>b.ref===ref);
-    DB.set("bank_transactions",allBankTx.filter(b=>b.ref!==ref));
-    if(oldBankE.length){
-      const banksDB=DB.get("banks")||[];
-      oldBankE.forEach(be=>{
-        const bi=banksDB.findIndex(b=>b.id===be.bankId);
-        if(bi!==-1) banksDB[bi].balance=(banksDB[bi].balance||0)+(cashType==="in"?-be.amount:be.amount);
-      });
-      DB.set("banks",banksDB);
-    }
-    const all=(DB.get(dbKey)||[]).filter(x=>x.id!==e.id);
-    DB.set(dbKey,all);
-    setConfirmDelId(null);
-    reload();
+  // cancel: the entry is reversed and kept as Cancelled with the reason
+  const deleteEntry = async(e)=>{
+    if(!e.serverRef){ setErrMsg("This is an old entry. It can not be cancelled here."); return; }
+    const v=await expenseVersion(e.id);
+    const r=v.ok?await changeCapital(e.id,v.data,reason.trim(),null):v;
+    if(!r.ok){ setErrMsg(r.error); return; }
+    setReason(""); setConfirmDelId(null); reload();
   };
 
   const sorted = [...todaysList].sort((a,b)=>(b.createdAt||b.date).localeCompare(a.createdAt||a.date));
@@ -303,7 +246,9 @@ function MoneyEntryTab({kind, color, cashType}) {
               placeholder="0.00" style={fld({width:"100%"})}/>
             <AmountInWords amount={amount} cur={cur}/>
           </div>
-          <button onClick={addEntry}
+          {editId&&<input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason for this change (required)"
+            style={{height:34,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 10px",fontSize:13,minWidth:220}}/>}
+          <button onClick={addEntry} disabled={busy}
             style={{height:34,padding:"0 18px",background:color,color:"#fff",
               border:"none",borderRadius:6,fontSize:13,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
             {editId?"Update":"+ Add"}
@@ -359,14 +304,15 @@ function MoneyEntryTab({kind, color, cashType}) {
                   <td style={{padding:"5px 12px",textAlign:"right",position:"relative"}}>
                     <RowActionsMenu entryDate={e.date} actions={[
                       {label:"Edit", onClick:()=>startEdit(e), bg:C.indigo[50], color:C.indigo[600]},
-                      {label:"Delete", onClick:()=>setConfirmDelId(e.id), bg:"#fef2f2", color:C.red[600]},
+                      {label:"Cancel", onClick:()=>{setReason("");setConfirmDelId(e.id);}, bg:"#fef2f2", color:C.red[600]},
                     ]}/>
                     {confirmDelId===e.id&&(
                       <div style={{position:"absolute",right:0,top:32,zIndex:300,
                         background:"#fff",border:`1px solid ${C.slate[200]}`,borderRadius:8,
                         padding:"10px 12px",boxShadow:"0 8px 24px rgba(0,0,0,0.15)",width:190}}>
                         <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:8}}>
-                          Delete "{e.title}"? This removes the transaction too.
+                          Cancel "{e.title}"? The money entry is reversed.
+                          <input value={reason} onChange={x=>setReason(x.target.value)} placeholder="Reason (required)" style={{display:"block",width:"100%",height:30,margin:"6px 0",padding:"0 8px",border:`1px solid ${C.slate[200]}`,borderRadius:6,fontSize:13}}/>
                         </div>
                         <div style={{display:"flex",gap:6,justifyContent:"flex-end"}}>
                           <button onClick={()=>setConfirmDelId(null)}
@@ -374,7 +320,7 @@ function MoneyEntryTab({kind, color, cashType}) {
                               background:"#fff",color:"var(--as-text-2)",cursor:"pointer"}}>Cancel</button>
                           <button onClick={()=>deleteEntry(e)}
                             style={{padding:"3px 10px",fontSize:13,borderRadius:6,border:"none",
-                              background:C.red[600],color:"#fff",cursor:"pointer",fontWeight:600}}>Delete</button>
+                              background:C.red[600],color:"#fff",cursor:"pointer",fontWeight:600}}>Cancel entry</button>
                         </div>
                       </div>
                     )}
