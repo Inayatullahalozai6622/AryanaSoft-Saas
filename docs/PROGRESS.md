@@ -212,3 +212,11 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 1040 tests PASS; live checksum + dry-run (rollback) OK.
 
 ## Agla: 11b — Investment / Withdrawal aur Assets screens in commands par
+
+## Step 11b — Investment / Withdrawal aur Assets screens server par (2026-12-24) ✅ (deploy aur screen test baqi)
+- New / Edit (reason) / Cancel (reason), Asset Sale Out aur Cancel Sale server commands par.
+- Migration 0043 (live): asset vendor / reference / buyer / gain-loss.
+- Repo se `src/modules/dasti.jsx` delete karna baqi ho to karein.
+- 1042 tests PASS, build OK.
+
+## Agla: Staff salary / advance server par
