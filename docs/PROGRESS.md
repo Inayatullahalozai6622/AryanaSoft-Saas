@@ -220,3 +220,14 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - 1042 tests PASS, build OK.
 
 ## Agla: Staff salary / advance server par
+
+## Step 12a — Security: browser ke seedhe raaste band (2026-12-29) ✅ (live laga; screen test baqi)
+- Migration 0044 (live: `write_guard_0044` + `write_guard_0044b_perm_level_grant`): `cloud_write_guard` cloud_commit ke andar.
+  - investments / withdrawals / assets / expense_categories: browser se naya record koi nahi bana sakta.
+  - Staff: expense, cashbook, bank entry browser se nahi bana sakta; badalne / mitane ke liye ijazat lazmi; band din wapas nahi khol sakta.
+- BUG theek: server staff ke role ki default ijazat nahi samajhta tha (`perm_role_defaults`, `perm_level`, `has_perm`). `ROLE_DEFS` (permissions.jsx) badlo to nayi migration bhi banao.
+- post_sale_bill aur trigger functions API se band; har function par search_path.
+- Poora SQL suite PASS. Live par rollback wala probe: sab jaali writes blocked.
+- Abhi BAQI (kamzoriyan): (1) 'PIN' wali edit/cancel ijazat server commands par staff ko refuse hoti hai (PIN server par nahi); (2) ijazat wala staff purane raaste se bill / return / payment bina journal bana sakta hai; (3) owner / ijazat wala staff bank balance aur purani cash rows browser se badal sakta hai; (4) Leaked password protection dashboard se on karni hai.
+
+## Agla: Step 12b — PIN server par, purane bill/payment raaste band. Phir staff salary / advance server par.
