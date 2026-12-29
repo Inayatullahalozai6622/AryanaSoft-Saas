@@ -18,3 +18,18 @@ export async function cancelTransfer(ref: string, reason: string): Promise<strin
   return r.ok ? "" : r.error;
 }
 export const setOpeningCash = (amount: string): Promise<CmdResult<any>> => runCommand("cash_opening_set", { p_amount: amount });
+
+// ── Investment / Withdrawal and Assets (migrations 0042 / 0043) ──
+export const createCapital = (p: Record<string, unknown>): Promise<CmdResult<any>> => runCommand("capital_create", { p });
+export const changeCapital = (id: string, version: number, reason: string, next: Record<string, unknown> | null): Promise<CmdResult<any>> =>
+  runCommand("capital_change", { p_id: id, p_version: version, p_reason: reason, p_new: next });
+export const createAsset = (p: Record<string, unknown>): Promise<CmdResult<any>> => runCommand("asset_create", { p });
+export const sellAsset = (id: string, version: number, p: Record<string, unknown>): Promise<CmdResult<any>> => runCommand("asset_sell", { p_id: id, p_version: version, p });
+export const changeAsset = (id: string, version: number, reason: string, next: Record<string, unknown> | null): Promise<CmdResult<any>> =>
+  runCommand("asset_change", { p_id: id, p_version: version, p_reason: reason, p_new: next });
+async function withVersion(id: string, run: (v: number) => Promise<CmdResult<any>>): Promise<string> {
+  const v = await paymentVersion(id); if (!v.ok) return v.error;
+  const r = await run(v.data); return r.ok ? "" : r.error;
+}
+export const cancelAsset = (id: string, reason: string) => withVersion(id, v => changeAsset(id, v, reason, null));
+export const cancelAssetSale = (id: string, reason: string) => withVersion(id, v => runCommand("asset_sale_cancel", { p_id: id, p_version: v, p_reason: reason }));
