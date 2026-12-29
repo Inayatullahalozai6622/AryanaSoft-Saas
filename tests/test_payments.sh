@@ -7,7 +7,7 @@ CO=aaaaaaaa-0000-0000-0000-000000000001
 F=0; pass(){ echo "PASS  $1"; }; fail(){ echo "FAIL  $1"; F=1; }
 err(){ grep -E "ERROR|^[0-9]+$" | head -1; }
 b(){ cat /proc/sys/kernel/random/uuid; }
-$Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms='{}' where user_id='$S'" >/dev/null
+$Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms=test_perms('{}') where user_id='$S'" >/dev/null
 $Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 TODAY=$($Q -c "select company_today('$CO')")
 run(){ $Q -c "set request.jwt.claim.sub='${AS:-$OWNER}'; select cloud_commit('$CO','$(b)','$1'::jsonb)->'results'->0->>'rev'" 2>&1 | err; }
@@ -81,18 +81,18 @@ R=$($Q -c "select count(*) from cloud_docs where company_id='$CO' and coll='cust
 # ---------- staff permissions ----------
 CAN2='[{"coll":"customer_payments","id":"p3","op":"del","base":1},{"coll":"cancelled_payments","id":"p3","op":"put","base":null,"data":'"$(cpay p3 PAY-0003 receive bank 300 0 ',"bankId":"bk1","kind":"customer","cancelled":true,"cancelReason":"duplicate"')"'}]'
 AS=$S no "staff without cancel perm can not cancel a customer payment" "$CAN2" "permission"
-$Q -c "update memberships set perms='{\"cust_payment.cancel\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"cust_payment.cancel\":true}') where user_id='$S'" >/dev/null
 R=$(AS=$S run "$CAN2"); [[ "$R" =~ ^[0-9]+$ || "$R" == "" ]] && pass "staff with cancel perm can cancel a customer payment" || fail "staff cancel: $R"
-$Q -c "update memberships set perms='{}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{}') where user_id='$S'" >/dev/null
 AS=$S no "staff without add perm can not add a customer payment" "$(put customer_payments p8 "$(cpay p8 PAY-0008 receive cash 20 0)")" "permission"
-$Q -c "update memberships set perms='{\"cust_payment.add\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"cust_payment.add\":true}') where user_id='$S'" >/dev/null
 AS=$S ok "staff with add perm can add a customer payment" "$(put customer_payments p8 "$(cpay p8 PAY-0008 receive cash 20 0)")"
 AS=$S no "customer payment perm does not allow a supplier payment" "$(put supplier_payments q8 "$(spay q8 SPY-0008 send cash 20 0)")" "permission"
 AS=$S no "customer payment perm does not allow the customer-side copy of a supplier payment" "$(put customer_payments v4c "$(cpay v4c SPY-0013 receive cash 5 0 ',"viaSupplier":true,"supplierPayId":"v1"')")" "permission"
 AS=$S no "staff without edit perm can not edit a customer payment" "$(put customer_payments p8 "$(cpay p8 PAY-0008 receive cash 25 0)" 1)" "permission"
-$Q -c "update memberships set perms='{\"cust_payment.edit\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"cust_payment.edit\":true}') where user_id='$S'" >/dev/null
 AS=$S ok "staff with edit perm can edit a customer payment" "$(put customer_payments p8 "$(cpay p8 PAY-0008 receive cash 25 0)" 1)"
-$Q -c "update memberships set perms='{\"sup_payment.add\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"sup_payment.add\":true}') where user_id='$S'" >/dev/null
 AS=$S ok "staff with supplier-payment add perm can add a supplier payment" "$(put supplier_payments q9 "$(spay q9 SPY-0014 send cash 20 0)")"
 AS=$S ok "...and its customer-side copy" "$(put customer_payments v5c "$(cpay v5c SPY-0014 receive cash 20 0 ',"viaSupplier":true,"supplierPayId":"q9"')")"
 

@@ -1,5 +1,8 @@
 #!/bin/bash
 # Supabase jaisa maahol: browser 'authenticated' ya 'anon' role se aata hai (superuser se nahi). Pehle test_sale.sh chalayein.
+# 0044 closed the old post_sale_bill to the browser; open it only while this test runs
+psql -q -d aryana -c 'grant execute on function post_sale_bill(uuid,jsonb) to authenticated' >/dev/null
+trap "psql -q -d aryana -c 'revoke execute on function post_sale_bill(uuid,jsonb) from authenticated' >/dev/null" EXIT
 Q="psql -X -q -t -A -d aryana"
 OWNER=11111111-1111-1111-1111-111111111111
 OTHER=33333333-3333-3333-3333-333333333333

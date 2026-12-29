@@ -64,14 +64,14 @@ R=$($Q -c "$(u) select cloud_commit('$CO','$(b)','[]'::jsonb)" 2>&1 | err)
 $Q -c "update companies set status='active' where id='$CO'" >/dev/null
 # 10b staff permission on bills
 S=22222222-2222-2222-2222-222222222222
-$Q -c "update memberships set perms='{}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{}') where user_id='$S'" >/dev/null
 R=$($Q -c "set request.jwt.claim.sub='$S'; select cloud_commit('$CO','$(b)','$(mk st1)'::jsonb)" 2>&1 | err)
 [[ "$R" == *"permission"* ]] && pass "staff without sale.add cannot save a sale bill" || fail "staff noperm: $R"
-$Q -c "update memberships set perms='{\"sale.add\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"sale.add\":true}') where user_id='$S'" >/dev/null
 R=$($Q -c "set request.jwt.claim.sub='$S'; select cloud_commit('$CO','$(b)','$(mk st2)'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
 [[ "$R" == "1" ]] && pass "staff with sale.add can save a sale bill" || fail "staff perm: $R"
 R=$($Q -c "set request.jwt.claim.sub='$S'; select cloud_commit('$CO','$(b)','[{\"coll\":\"cashbook\",\"id\":\"k1\",\"op\":\"put\",\"data\":{\"id\":\"k1\",\"amt\":5},\"base\":null}]'::jsonb)->'results'->0->>'rev'" 2>&1 | err)
-[[ "$R" == "1" ]] && pass "staff can write cashbook line made by a sale" || fail "staff cashbook: $R"
+[[ "$($Q -c "select count(*) from cloud_docs where company_id='$CO' and coll='cashbook' and id='k1'")" == "0" ]] && pass "staff can not add a cashbook line from the browser (0044)" || fail "staff cashbook: $R"
 R=$($Q -c "set request.jwt.claim.sub='$S'; select cloud_commit('$CO','$(b)','[{\"coll\":\"year_closings\",\"id\":\"y\",\"op\":\"put\",\"data\":{\"a\":1},\"base\":null}]'::jsonb)" 2>&1 | err)
 [[ "$R" == *"only the owner"* ]] && pass "staff cannot touch owner-only data" || fail "owner-only: $R"
 # 11 anon blocked; direct table write blocked

@@ -1,5 +1,8 @@
 #!/bin/bash
 # Local test: PGHOST/PGPORT set karke chalayein. Database 'aryana' me schema + functions pehle se load hon.
+# 0044 closed the old post_sale_bill to the browser; open it only while this test runs
+psql -q -d aryana -c 'grant execute on function post_sale_bill(uuid,jsonb) to authenticated' >/dev/null
+trap "psql -q -d aryana -c 'revoke execute on function post_sale_bill(uuid,jsonb) from authenticated' >/dev/null" EXIT
 set -u
 Q="psql -X -q -t -A -d aryana"
 OWNER=11111111-1111-1111-1111-111111111111
@@ -12,7 +15,7 @@ insert into companies(id,name,settings,status) values
  ('bbbbbbbb-0000-0000-0000-000000000002','Shop B','{}','active');
 insert into memberships(company_id,user_id,name,role,perms) values
  ('aaaaaaaa-0000-0000-0000-000000000001','$OWNER','Owner','owner','{}'),
- ('aaaaaaaa-0000-0000-0000-000000000001','$CASHIER','Cashier','cashier','{}'),   -- koi perm nahi
+ ('aaaaaaaa-0000-0000-0000-000000000001','$CASHIER','Cashier','cashier',test_perms()),   -- koi perm nahi
  ('bbbbbbbb-0000-0000-0000-000000000002','$OTHER','Other owner','owner','{}');
 insert into items(id,company_id,name,stock) values
  ('c0000000-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-000000000001','Rice',10),
@@ -58,7 +61,7 @@ S=$($Q -c "select stock from items where id='$RICE'"); L=$($Q -c "select last_no
 # 4. Bina ijazat wala cashier
 R=$(run $CASHIER '{"cash_amt":150,"items":[{"item_id":"'$RICE'","qty":1,"rate":150}]}')
 [[ "$R" == *"NOT_ALLOWED"* ]] && pass "cashier bina perm: reject" || fail "perm: $R"
-$Q -c "update memberships set perms='{\"sale.add\":true}' where user_id='$CASHIER'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"sale.add\":true}') where user_id='$CASHIER'" >/dev/null
 R=$(run $CASHIER '{"cash_amt":150,"items":[{"item_id":"'$RICE'","qty":1,"rate":150}]}')
 [[ "$R" == *'"no": "INV-0002"'* ]] && pass "cashier perm milne par bill INV-0002" || fail "perm granted: $R"
 

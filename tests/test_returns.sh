@@ -7,7 +7,7 @@ CO=aaaaaaaa-0000-0000-0000-000000000001
 F=0; pass(){ echo "PASS  $1"; }; fail(){ echo "FAIL  $1"; F=1; }
 err(){ grep -E "ERROR|^[0-9]+$" | head -1; }
 b(){ cat /proc/sys/kernel/random/uuid; }
-$Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms='{}' where user_id='$S'" >/dev/null
+$Q -c "update companies set status='active', trial_ends=null, features='{}' where id='$CO'; update memberships set perms=test_perms('{}') where user_id='$S'" >/dev/null
 $Q -c "delete from cloud_docs where company_id='$CO'; delete from doc_counters where company_id='$CO'; delete from cloud_batches where company_id='$CO'; delete from cloud_clock where company_id='$CO'" >/dev/null
 TODAY=$($Q -c "select company_today('$CO')")
 run(){ $Q -c "set request.jwt.claim.sub='${AS:-$OWNER}'; select cloud_commit('$CO','$(b)','$1'::jsonb)->'results'->0->>'rev'" 2>&1 | err; }
@@ -42,10 +42,10 @@ R="refNo=$($Q -c "select data->>'refNo' from cloud_docs where company_id='$CO' a
 # cancel = remove from list + put in cancelled list ; staff permissions
 CAN='[{"coll":"sale_returns","id":"r3","op":"del","base":1},{"coll":"cancelled_sale_returns","id":"r3","op":"put","base":null,"data":{"id":"r3","refNo":"SRT-0003","billId":"s1","date":"'$TODAY'","items":[],"cancelReason":"x"}}]'
 AS=$S no "staff without cancel perm can not cancel a return" "$CAN" "permission"
-$Q -c "update memberships set perms='{\"sale_return.cancel\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"sale_return.cancel\":true}') where user_id='$S'" >/dev/null
 R=$(AS=$S run "$CAN"); [[ "$R" =~ ^[0-9]+$ || "$R" == "" ]] && pass "staff with cancel perm can cancel a return" || fail "staff cancel: $R"
 AS=$S no "staff without add perm can not add a return" "$(ret sale_returns r7 SRT-0007 s1 1 50 50 0 50 50 0)" "permission"
-$Q -c "update memberships set perms='{\"sale_return.add\":true}' where user_id='$S'" >/dev/null
+$Q -c "update memberships set perms=test_perms('{\"sale_return.add\":true}') where user_id='$S'" >/dev/null
 AS=$S ok "staff with add perm can add a return" "$(ret sale_returns r7 SRT-0007 s1 1 50 50 0 50 50 0)"
 # closed year / closed day
 ok "old bill 2025" '[{"coll":"bills","id":"o1","op":"put","base":null,"data":{"id":"o1","no":"INV-0100","type":"sale","date":"2025-06-01","items":[{"itemId":"i1","name":"Soap","qty":5,"rate":10,"amount":50}],"subTotal":50,"discAmt":0,"netTotal":50}}]'

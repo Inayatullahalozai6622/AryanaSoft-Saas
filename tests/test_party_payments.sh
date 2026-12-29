@@ -15,6 +15,7 @@ bal(){ val "select (data->>'balance')::float8 from cloud_docs where company_id='
 n(){ val "select count(*) from cloud_docs where company_id='$CO' and coll='$1' and not deleted"; }
 CLEAN="truncate journal_lines, journal_entries; delete from party_payments where company_id='$CO'; delete from sales where company_id='$CO'; delete from purchases where company_id='$CO'; delete from products where company_id='$CO'; delete from product_lists where company_id='$CO'; delete from partners where company_id='$CO'; delete from tax_rates where company_id='$CO'; delete from accounting_locks; delete from doc_counters where company_id='$CO'; delete from cloud_docs where company_id='$CO'; update companies set status='active', trial_ends=null, features='{}', settings='{}' where id='$CO'"
 $Q -c "$CLEAN" >/dev/null
+$Q -c "update memberships set perms=test_perms() where user_id='$CASHIER'" >/dev/null
 as $OWNER "select product_save('$CO','{\"name\":\"Rice\",\"purchasePrice\":60,\"salePrice\":100,\"openingStock\":100}')" >/dev/null
 A=$(val "select doc_id from products where company_id='$CO'")
 CUS=$(as $OWNER "select partner_save('$CO','{\"type\":\"customer\",\"name\":\"Ahmad\"}')->'partner'->>'id'")
