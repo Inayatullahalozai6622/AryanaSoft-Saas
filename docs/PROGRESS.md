@@ -254,3 +254,12 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - DHYAN: ab purani tareekh ki entry ijazat wala badal sakta hai jab tak Lock Date na lagayi jaye.
 - BAQI: Owner / approval password abhi browser wala hai; saal ki closing entry (Retained Earnings) abhi nahi bani.
 ## Agla: Step 12e — Correct button + badlao ki history.
+
+## Step 12e — Badlao ki history (2026-12-30) ✅ (live laga; screen test baqi)
+- Migration 0048 (live: `doc_history_0048`): bill, return, payment, expense, investment, asset ka har badlao / cancel database khud `doc_history` mein likhta hai (purani aur nayi value). Browser mita nahi sakta.
+- Settings → "Change History" card (`src/modules/change-history.jsx`, sirf Owner).
+- SQL suite 1098 PASS, build pass.
+## Agla: Step 13 — Approval system (browser wala Owner password hata kar).
+
+## Step 13 — TypeScript check (2026-12-30) ✅
+- `tsconfig.json`, `npm run typecheck`, build = `tsc -p . && vite build`. Sirf type annotations; screens ka behaviour nahi badla. Plan: `docs/ROADMAP.md`.
