@@ -245,3 +245,12 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - SQL suite 1102 PASS. Purane browser-rule tests `tests/old_path_open.sh` se sirf apne chalne tak raasta kholte hain.
 - BAQI: purane records ko browser se badalna (legacy edit), salary/advance, bank balance.
 ## Agla: Step 12d — "Correct" button aur badlao ki history.
+
+## Step 12d — Purana Day / Year close hataya (2026-12-30) ✅ (live laga; screen test baqi)
+- Migration 0047 (live: `remove_day_year_locks_0047`): `cloud_day_locked` / `cloud_year_locked` khatam; har jagah sirf Lock Dates.
+- Screen se hata: auto day close, Close Day, reopen password / banner / trail panel, year close table. Daily Summary popup (sirf dekhne ke liye) aur "Financial Year start month" mojood.
+- Costing-method change se pehle wali entries ka lock mojood (`isMethodLocked`).
+- SQL suite 1089 PASS, browser tests 47 PASS, build pass.
+- DHYAN: ab purani tareekh ki entry ijazat wala badal sakta hai jab tak Lock Date na lagayi jaye.
+- BAQI: Owner / approval password abhi browser wala hai; saal ki closing entry (Retained Earnings) abhi nahi bani.
+## Agla: Step 12e — Correct button + badlao ki history.
