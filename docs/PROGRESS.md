@@ -231,3 +231,10 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Abhi BAQI (kamzoriyan): (1) 'PIN' wali edit/cancel ijazat server commands par staff ko refuse hoti hai (PIN server par nahi); (2) ijazat wala staff purane raaste se bill / return / payment bina journal bana sakta hai; (3) owner / ijazat wala staff bank balance aur purani cash rows browser se badal sakta hai; (4) Leaked password protection dashboard se on karni hai.
 
 ## Agla: Step 12b — PIN server par, purane bill/payment raaste band. Phir staff salary / advance server par.
+
+## Step 12b — Lock dates (bare ERP jaisa) (2026-12-29) ✅ (live laga; screen test baqi)
+- Migration 0045 (live: `lock_dates_0045`): sales / purchase / all / hard lock; waqti exception (max 7 din, wajah lazmi); 19 posting commands ab `lock_through()` se poochti hain.
+- Settings → "Lock Dates" card (`src/modules/lock-dates.jsx`, sirf Owner ko).
+- SQL suite 1094 PASS; `tests/test_lock_dates.sh`. Browser tests 47 PASS. Card screen par abhi click karke test nahi hua.
+- BAQI: lock sirf server commands par lagta hai (purane browser raaste, salary/advance nahi). Purana Day / Year close abhi mojood hai; naya poora hone par hatega.
+## Agla: Step 12c — Correct (reverse + nayi entry) aur purane browser raaste band.
