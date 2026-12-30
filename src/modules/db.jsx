@@ -7,7 +7,7 @@ import { cancelPaymentCore0 } from "./customer-payment.jsx";
 import { genId, localDateS } from "./dates-entries.jsx";
 import { cancelExpenseCore0, reverseCashBankByRefs0 } from "./expenses.jsx";
 import { fmtAmt, fmtDateTime } from "./format-utils.jsx";
-import { TRAIL_KEYS, _trailShadow, authMatches, makeAuth, makeRecovery, trailCapture } from "./locks.jsx";
+import { authMatches, makeAuth, makeRecovery } from "./locks.jsx";
 import { CUR_ID, PROTECT_KEYS, curUser, staffDeny, staffGuard, staffSnap } from "./permissions.jsx";
 import { cancelReturnCore0 } from "./sale-return.jsx";
 
@@ -239,7 +239,7 @@ export const DB = {
       if(r.updatedAt&&r.updatedAt>=sf&&r.editedAt!==r.updatedAt){ r.editedBy=me; r.editedAt=r.updatedAt; } }); }
     if((k==="cashbook"||k==="bank_transactions")&&Array.isArray(v)){ const sf=stampFromIso(); const refBy={}; (dbLoad()[k]||[]).forEach(x=>{ if(x&&x.ref&&x.createdBy) refBy[x.ref]=x.createdBy; });
       v.forEach(r=>{ if(r&&!r.createdBy){ const t=r.ref&&refBy[r.ref]; if(t) r.createdBy=t; else if(r.createdAt&&r.createdAt>=sf) r.createdBy=byStamp(); } }); }
-    if(CUR_ID){ staffSnap(); v=staffGuard(k,v); } if(_trailShadow && TRAIL_KEYS.indexOf(k)>=0) v=trailCapture(k,v); dbLoad()[k] = v; dbSave(); return v; },
+    if(CUR_ID){ staffSnap(); v=staffGuard(k,v); } dbLoad()[k] = v; dbSave(); return v; },
   getObj(k)   { return dbLoad()[k] || {}; },
   setObj(k,v) { if(CUR_ID){ staffSnap(); if(PROTECT_KEYS.indexOf(k)>=0) staffDeny("only the Owner can change this data.","write "+k,false); } dbLoad()[k] = v; dbSave(); return v; },
   isSetup()   { const d=dbLoad(); return !!(d.company && d.auth); },

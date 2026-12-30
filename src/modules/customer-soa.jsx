@@ -17,7 +17,7 @@ import { costLockMsg, costTxBegin, costTxEnd, fifoAvailable, fifoEnsureAllocatio
 import { PagerBar, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
 import { buildCustomerLedger, buildSupplierLedger, calcCustomerDisplayBalance, calcSOABalance, calcSupSOABalance } from "./ledger.jsx";
-import { yearLockMsg } from "./locks.jsx";
+import { methodLockMsg } from "./locks.jsx";
 import { costHidden } from "./permissions.jsx";
 import { buildBillReceiptHTML, buildReportHTML, buildSOAReceiptHTML, hiddenIdx, openPrintWindow, printReturn, rpMoney } from "./print.jsx";
 import { billOpts, waLink } from "./print-options.jsx";
@@ -1430,7 +1430,7 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
   };
   const save = ()=>{ if(bill.serverSale){ serverSave(); return; } try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
   const saveRaw = ()=>{
-    { const ym=yearLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
+    { const ym=methodLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
     const __tx=costTxBegin();
     if(cart.length===0){setErrMsg("Add at least one item.");return;}
     if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}

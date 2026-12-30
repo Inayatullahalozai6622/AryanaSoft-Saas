@@ -17,12 +17,12 @@ import { HOTKEY_DEFS, HOTKEY_LOOKUP, PageGuard, renderModule } from "./financial
 import { AMT_MAX, LiveClock, computeDailyClosing, fmtAmt, fmtDate, useOutside } from "./format-utils.jsx";
 import { fifoMigrateAll } from "./inventory-core.jsx";
 import { AS_LOGO_ICON, AS_LOGO_WORD, C, CrumbSlot, Icon, PG_BG, SB_BG, SB_BORDER, TB_BG, TB_BORDER } from "./layout.jsx";
-import { _trailShadow, authMatches, dayAutoCloseOlder, dayClose, dayIsClosed, dayRelock, makeAuth, reopenMap, trailShadowBuild } from "./locks.jsx";
+import { authMatches, makeAuth } from "./locks.jsx";
 import { ATT_LABEL, CUR_ID, CUR_MODULE, PERM_ACT, PERM_FEAT, PERM_GROUPS, PERM_SPECIALS, ROLE_DEFS, __set_CUR_MODULE, advOutstanding, advanceCancel, advanceGive, approvalCheck, attMonth, attSet, curUser, firstAllowedNav, navAllowed, openShift, permEffective, permNorm, permOf, permOverrides, permRoleDefault, pinIssue, pinSet, salList, salaryCalc, salaryCancel, salaryPay, specDefault, specOf, staffChangePassword, staffLedger, staffList, staffLog, staffNextNo, staffOpts } from "./permissions.jsx";
 import { buildReportHTML, openPrintWindow, rpMoney } from "./print.jsx";
 import { billOpts } from "./print-options.jsx";
 import { GEAR_MAP, SettingsModule, showNotice } from "./settings.jsx";
-import { CUSTOMER_KEYS, CUST_NAV, CUST_QUICK, DayLockHost, ErrBox, GLOBAL_MODULES, MODERN_NAV, ModernSidebar, SUPPLIER_KEYS, SUP_NAV, SUP_QUICK, SoaEditHost, __set_backNotify, backNotify, backUndo, modernActiveKey } from "./shell-widgets.jsx";
+import { CUSTOMER_KEYS, CUST_NAV, CUST_QUICK, ErrBox, GLOBAL_MODULES, MODERN_NAV, ModernSidebar, SUPPLIER_KEYS, SUP_NAV, SUP_QUICK, SoaEditHost, __set_backNotify, backNotify, backUndo, modernActiveKey } from "./shell-widgets.jsx";
 import { backfillPurchaseBillDiscounts, migrateDiscountsOutOfExpenses, playConfirmSound, purchaseDiscountIntoCost, rebuildSupplierPaymentDiscounts } from "./sounds-discounts.jsx";
 import { toastShow } from "./toast.jsx";
 import { Btn, Inp, Label, Modal } from "./ui-kit.jsx";
@@ -44,15 +44,13 @@ export function AppShell() {
   const [bellOpen,setBell]     = useState(false);
   const [calcOpen,setCalcOpen] = useState(false);
   const [eodModal,setEodModal]       = useState(false);
-  const [eodIssues,setEodIssues]       = useState([]);
   const [termsOpen,setTermsOpen]       = useState(false);
   const [gearOpen,setGearOpen]         = useState(false);
   const [lockIssues,setLockIssues]     = useState(null);
-  useEffect(()=>{ if(Object.keys(reopenMap()).length && !_trailShadow) trailShadowBuild(); },[]);
   const [gearAsk,setGearAsk]           = useState(false);
   const [,setSetVer]                   = useState(0);
   const gearDirty                      = useRef(false);
-  useEffect(()=>{ const h=()=>setSetVer(v=>v+1); window.addEventListener("as-settings-saved",h); window.addEventListener("as-day-lock",h); return ()=>{ window.removeEventListener("as-settings-saved",h); window.removeEventListener("as-day-lock",h); }; },[]);
+  useEffect(()=>{ const h=()=>setSetVer(v=>v+1); window.addEventListener("as-settings-saved",h); return ()=>{ window.removeEventListener("as-settings-saved",h); }; },[]);
   const closeGear = (force)=>{ if(!force&&gearDirty.current){ setGearAsk(true); return; } gearDirty.current=false; setGearAsk(false); setGearOpen(false); };
   const [eodSnapshot,setEodSnapshot] = useState(null);
   const [eodIsPrevDay,setEodIsPrevDay] = useState(false);
@@ -73,13 +71,6 @@ export function AppShell() {
   // One-time data upgrades (idempotent): book old Purchase Bill discounts, then move every discount out of Expenses.
   const _migrated = useRef(false);
   if(!_migrated.current){ _migrated.current = true; backfillPurchaseBillDiscounts(); migrateDiscountsOutOfExpenses(); fifoMigrateAll(); purchaseDiscountIntoCost(); rebuildSupplierPaymentDiscounts(); }
-
-  // Show previous day's closing automatically, once per day, the first time the app opens
-  useEffect(()=>{
-    // The popup is no longer "once per day": it comes back on every open / refresh / login until the day is closed (by anyone allowed to).
-    const target = dayAutoCloseOlder(todayS());
-    if(target) openEod(target);
-  },[]);
 
   const dR=useRef(null); useOutside(dR, useCallback(()=>setDrop(false),[]));
   const bR=useRef(null); useOutside(bR, useCallback(()=>setBell(false),[]));
@@ -119,11 +110,10 @@ export function AppShell() {
   const [,setBackTick] = useState(0);
   __set_backNotify( ()=>setBackTick(x=>x+1));
   // One step back: close the open popup, else undo the last tab/filter/view/date change, else go to the previous page.
-  const eodMust   = ()=>!!(eodModal&&eodSnapshot&&eodIsPrevDay&&!dayIsClosed(eodSnapshot.date));   // an unclosed previous day must be closed with Close Day
   const goBack    = ()=>{
     const m = [...document.querySelectorAll("[data-modal]")].pop();
     if(m){ const b = m.querySelector("[data-modal-close]"); if(b){ b.click(); return; } }
-    if(eodModal){ if(!eodMust()) setEodModal(false); return; }
+    if(eodModal){ setEodModal(false); return; }
     if(logoutMod){ setLogout(false); return; }
     if(backUndo()) return;
     const p = hist.current.pop(); setHistLen(hist.current.length);
@@ -151,7 +141,7 @@ export function AppShell() {
 
     if(id==="Escape"){
       if(topModal){ const b=topModal.querySelector("[data-modal-close]"); if(b){ b.click(); stop(); } }
-      else if(eodModal){ if(!eodMust()) setEodModal(false); stop(); }
+      else if(eodModal){ setEodModal(false); stop(); }
       else if(logoutMod){ setLogout(false); stop(); }
       return;
     }
@@ -479,7 +469,7 @@ export function AppShell() {
         <div data-hk-content="1" style={{flex:1,overflow:"auto",padding:"14px 18px"}}>
           <PageGuard resetKey={key+"|"+con} onBack={goBack} onHome={()=>nav(con==="supplier"?"sup_dashboard":"cust_dashboard")}>
             <Fragment key={/^(cust_soa|sup_soa)$/.test(key)?soaRev:0}>{navAllowed(key)?renderModule(key, nav):<DeniedPage/>}</Fragment>
-            <SoaEditHost onSaved={()=>setSoaRev(v=>v+1)}/><DayLockHost/>
+            <SoaEditHost onSaved={()=>setSoaRev(v=>v+1)}/>
           </PageGuard>
         </div>
 
@@ -511,20 +501,6 @@ export function AppShell() {
       </div>
 
       {termsOpen && <TermsModal onClose={()=>setTermsOpen(false)}/>}
-      {(()=>{ const ro=reopenMap(); const ds=Object.keys(ro); if(!ds.length) return null; const mins=Math.max(1,Math.ceil((Math.max(...ds.map(d=>ro[d]))-Date.now())/60000));
-        return (
-        <div data-pt="reopen-bar" style={{position:"fixed",top:8,left:"50%",transform:"translateX(-50%)",zIndex:9000,display:"flex",alignItems:"center",gap:12,padding:"7px 8px 7px 16px",borderRadius:8,background:"#FFFBEB",border:"1px solid #F59E0B",boxShadow:"0 6px 20px rgba(0,0,0,0.15)",fontSize:13,color:"#92400E",fontWeight:600}}>
-          <span>Day reopened: {ds.map(d=>fmtDate(d)).join(", ")} · locks in {mins} min</span>
-          <button type="button" data-pt="relock" onClick={()=>{ const r=dayRelock(); if(!r.ok) setLockIssues(r.issues); }} style={{height:28,padding:"0 14px",borderRadius:6,border:"none",background:"#B45309",color:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}}>Lock Day</button>
-        </div>); })()}
-      {lockIssues&&(
-        <Modal title="Cannot lock the day yet" onClose={()=>setLockIssues(null)} width={460}>
-          <div data-pt="relock-issues" style={{fontSize:13,color:"var(--as-text)",lineHeight:1.6,padding:"2px 4px 12px"}}>
-            <div style={{marginBottom:8}}>Please fix the following before locking the day:</div>
-            {lockIssues.map((x,i)=><div key={i}>• {x}</div>)}
-          </div>
-          <div style={{display:"flex",justifyContent:"flex-end"}}><Btn onClick={()=>setLockIssues(null)} variant="primary" size="md">Keep Editing</Btn></div>
-        </Modal>)}
       {gearOpen&&GEAR_MAP[key]&&navAllowed("settings")&&(
         <Modal title={activeLabel+" Settings"} onClose={()=>closeGear(false)} width={1040}>
           {gearAsk&&(
@@ -541,9 +517,8 @@ export function AppShell() {
           </div>
         </Modal>)}
 
-      {/* EOD Modal — Close Day */}
+      {/* Daily summary (books are closed with Lock Dates in Settings) */}
       {eodModal&&eodSnapshot&&(()=>{
-        const mustClose=eodIsPrevDay&&!dayIsClosed(eodSnapshot.date);
         const stats=[
           [eodIsPrevDay?"Cash at Day End":"Available Cash",`${eodSnapshot.availableCash<0?"-":""}${cur} ${fmtAmt(Math.abs(eodSnapshot.availableCash))}`,eodSnapshot.availableCash<0?"#E05252":"#1F2937"],
           [eodIsPrevDay?"Banks at Day End":"Cash in Banks",`${eodSnapshot.availableBank<0?"-":""}${cur} ${fmtAmt(Math.abs(eodSnapshot.availableBank))}`,eodSnapshot.availableBank<0?"#E05252":"#1F2937"],
@@ -551,20 +526,14 @@ export function AppShell() {
           [eodIsPrevDay?"Sales of the Day":"Today's Sales",`${cur} ${fmtAmt(eodSnapshot.todaySales)}`,"#00A09D"],
           [eodIsPrevDay?"Profit of the Day":"Today's Profit",`${eodSnapshot.todayProfit<0?"-":""}${cur} ${fmtAmt(Math.abs(eodSnapshot.todayProfit))}`,eodSnapshot.todayProfit<0?"#E05252":"#00A09D"],
         ];
-        const doClose=()=>{ if(mustClose){
-            if(!specOf(CUR_ID?curUser():null,"close_day")){ toastShow("eodwait","Waiting for admin: the Owner has not closed "+fmtDate(eodSnapshot.date)+" yet. Please ask the Owner to close the day.","warning"); return; }
-            if(dayIsClosed(eodSnapshot.date)){ setEodModal(false); return; }
-            const iss=dayClose(eodSnapshot.date); setEodIssues(iss); if(iss.length){ return; } } setEodModal(false); setEodIssues([]); };
         return (
         <div data-pt="eod" style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center"}}
-          onClick={()=>{ if(!mustClose&&!eodIssues.length) setEodModal(false); }}>
+          onClick={()=>setEodModal(false)}>
           <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:14,padding:"24px 28px",width:"min(860px,94vw)",boxShadow:"0 24px 64px rgba(0,0,0,0.2)"}}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:16}}>
               <div>
-                <div style={{fontSize:17,fontWeight:700,color:"var(--as-text)"}}>{eodIsPrevDay?"Previous Day Closing":"Daily Closing"} <span style={{fontWeight:500,color:"var(--as-text-2)",fontSize:13}}>· {fmtDate(eodSnapshot.date)}</span></div>
-                {mustClose&&<div style={{fontSize:13,color:"var(--as-text-2)",marginTop:3}}>Review the figures and close the day. A closed day is locked and can only be reopened by the Owner.</div>}
+                <div style={{fontSize:17,fontWeight:700,color:"var(--as-text)"}}>{eodIsPrevDay?"Previous Day Summary":"Daily Summary"} <span style={{fontWeight:500,color:"var(--as-text-2)",fontSize:13}}>· {fmtDate(eodSnapshot.date)}</span></div>
               </div>
-              {eodIsPrevDay&&<span style={{padding:"3px 10px",borderRadius:999,background:dayIsClosed(eodSnapshot.date)?"#DCFCE7":"#FEF3C7",color:dayIsClosed(eodSnapshot.date)?"#166534":"#92400E",fontSize:12.5,fontWeight:600}}>{dayIsClosed(eodSnapshot.date)?"Day closed":"Figures of "+fmtDate(eodSnapshot.date)+" only"}</span>}
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
               {stats.map(([k,v,c])=>(
@@ -573,20 +542,10 @@ export function AppShell() {
                   <div style={{fontSize:16.5,fontWeight:700,color:c,fontFamily:"'Inter',system-ui,sans-serif",marginTop:4,whiteSpace:"nowrap"}}>{v}</div>
                 </div>))}
             </div>
-            {eodIssues.length>0&&(
-              <div data-pt="eod-issues" style={{marginTop:14,padding:"10px 14px",borderRadius:8,background:"#FFFBEB",border:"1px solid #FCD34D",fontSize:13,color:"#92400E"}}>
-                <div style={{fontWeight:700,marginBottom:4}}>The day is closed, but these items need attention:</div>
-                {eodIssues.map((x,i)=><div key={i}>• {x}</div>)}
-              </div>)}
             <div style={{display:"flex",justifyContent:"flex-end",marginTop:18,gap:8}}>
-              {mustClose&&CUR_ID&&!specOf(curUser(),"close_day")&&(
-                <button type="button" data-pt="eod-signout" onClick={()=>{localStorage.removeItem("as_con");localStorage.removeItem("as_key");window.location.reload();}}
-                  style={{height:38,padding:"0 22px",borderRadius:8,border:"1px solid var(--as-border)",cursor:"pointer",background:"#fff",color:"var(--as-text-2)",fontSize:14,fontWeight:600}}>
-                  Sign Out
-                </button>)}
-              <button type="button" data-pt={mustClose?"eod-closeday":"eod-close"} onClick={eodIssues.length?()=>{setEodModal(false);setEodIssues([]);}:doClose}
+              <button type="button" data-pt="eod-close" onClick={()=>setEodModal(false)}
                 style={{height:38,padding:"0 26px",borderRadius:8,border:"none",cursor:"pointer",background:"#1769e0",color:"#fff",fontSize:14,fontWeight:600}}>
-                {eodIssues.length?"OK":mustClose?"Close Day":"Close"}
+                Close
               </button>
             </div>
           </div>

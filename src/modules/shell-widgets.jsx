@@ -9,7 +9,7 @@ import { DB } from "./db.jsx";
 import { rpAddDays } from "./financial-reports.jsx";
 import { fmtDate, useOutside } from "./format-utils.jsx";
 import { AS_LOGO_ICON, AS_LOGO_WORD, C, NAV_ICONS, QUICK_ICONS } from "./layout.jsx";
-import { REOPEN_MIN, dayReopen, isDayLocked, isYearLocked, ownerPassCheck, ownerPassIsSet, reopenMap, yearLockMsg } from "./locks.jsx";
+import { isMethodLocked, methodLockMsg } from "./locks.jsx";
 import { CUR_ID, actionLevel, approvalActive, askApproval, navAllowed } from "./permissions.jsx";
 import { Btn } from "./ui-kit.jsx";
 
@@ -194,111 +194,14 @@ const PremKpiLive = ({label,value,valueColor,sub,subColor,compact}) => {
 export const PremKpi = (p) => p.plain ? <PremKpiPlain {...p}/> : <PremKpiLive {...p}/>;
 
 
-export function OwnerDayPanel(){
-  const [date,setDate]=useState(()=>{ const d=new Date(); d.setDate(d.getDate()-1); return localDateS(d); });
-  const [pw,setPw]=useState(""); const [msg,setMsg]=useState({type:"",text:""});
-  const [tpw,setTpw]=useState(""); const [tmsg,setTmsg]=useState(""); const [trail,setTrail]=useState(null);
-  const [,tick]=useState(0);
-  useEffect(()=>{ const h=()=>tick(v=>v+1); window.addEventListener("as-day-lock",h); return ()=>window.removeEventListener("as-day-lock",h); },[]);
-  const open=reopenMap(); const set=ownerPassIsSet();
-  const inp={height:34,border:"1px solid var(--as-border)",borderRadius:6,padding:"0 10px",fontSize:13,boxSizing:"border-box"};
-  const reopen=()=>{
-    if(!set){ setMsg({type:"err",text:"Set the Owner password first."}); return; }
-    if(!date||date>=todayS()){ setMsg({type:"err",text:"Choose a previous date."}); return; }
-    const r=dayReopen(date,pw); if(!r.ok){ setMsg({type:"err",text:r.error}); return; }
-    setPw(""); setMsg({type:"ok",text:`✓ ${fmtDate(date)} is open for ${REOPEN_MIN} minutes.`});
-  };
-  const showTrail=()=>{
-    if(!set){ setTmsg("Set the Owner password first."); return; }
-    if(!ownerPassCheck(tpw)){ authFailed(); setTmsg("Incorrect Owner password."); return; }
-    authReset(); setTpw(""); setTmsg(""); setTrail(DB.get("owner_trail"));
-  };
-  return (
-    <div data-pt="owner-day" style={{marginTop:22,paddingTop:16,borderTop:`1px solid ${C.slate[100]}`}}>
-      <div style={{fontSize:13,fontWeight:700,color:"var(--as-text)",marginBottom:4}}>Reopen a Day</div>
-      <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10}}>Opens a closed day so its entries can be edited. It locks again automatically after {REOPEN_MIN} minutes, or when you press Lock Day.</div>
-      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:8}}>
-        <input data-pt="od-date" type="date" value={date} max={localDateS(new Date(Date.now()-864e5))} onChange={e=>setDate(e.target.value)} style={inp}/>
-        <input data-pt="od-pw" type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Owner password" style={{...inp,width:200}}/>
-        <Btn onClick={reopen} variant="primary" size="md">Reopen Day</Btn>
-      </div>
-      {msg.text&&<div data-pt="od-msg" style={{fontSize:13,fontWeight:600,marginBottom:8,color:msg.type==="ok"?C.green[700]:C.red[600]}}>{msg.text}</div>}
-      {Object.keys(open).length>0&&<div style={{fontSize:13,color:C.amber[700],marginBottom:8}}>Currently open: {Object.keys(open).map(d=>fmtDate(d)).join(", ")}</div>}
-
-      <div style={{fontSize:13,fontWeight:700,color:"var(--as-text)",margin:"18px 0 4px"}}>Owner Audit Trail</div>
-      <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10}}>A private record of every change made while a day was reopened. It is not shown in any report, print, or screen other than this one.</div>
-      {!trail?(
-        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-          <input data-pt="od-tpw" type="password" value={tpw} onChange={e=>setTpw(e.target.value)} placeholder="Owner password" style={{...inp,width:200}}/>
-          <Btn onClick={showTrail} variant="ghost" size="md">View Audit Trail</Btn>
-          {tmsg&&<span style={{fontSize:13,color:C.red[600]}}>{tmsg}</span>}
-        </div>):(
-        <div data-pt="od-trail">
-          <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}><span style={{fontSize:13,color:"var(--as-text-2)"}}>{trail.length} record{trail.length===1?"":"s"}</span><Btn onClick={()=>setTrail(null)} variant="ghost" size="sm">Hide</Btn></div>
-          <div style={{maxHeight:320,overflowY:"auto",border:`1px solid ${C.slate[200]}`,borderRadius:8}}>
-            {trail.length===0?<div style={{padding:14,fontSize:13,color:"var(--as-text-3)"}}>No changes recorded.</div>:trail.map(t=>(
-              <div key={t.id} data-pt="od-trail-row" style={{padding:"8px 12px",borderBottom:`1px solid ${C.slate[100]}`,fontSize:13}}>
-                <div style={{display:"flex",justifyContent:"space-between",gap:8}}><b style={{color:"var(--as-text)"}}>{t.type==="reopen"?"Day reopened":t.type==="removed"?"Removed":"Edited"}: {t.label}</b><span style={{color:"var(--as-text-3)",whiteSpace:"nowrap"}}>{new Date(t.ts).toLocaleString("en-GB")}</span></div>
-                <div style={{color:"var(--as-text-2)"}}>Entry date {fmtDate(t.date)} · by {t.by}</div>
-                {(t.changes||[]).slice(0,8).map((c,i)=>(<div key={i} style={{fontFamily:"'Inter',system-ui,sans-serif",fontSize:12.5,color:"var(--as-text-2)"}}>{c.f}: {c.from||"(empty)"} → {c.to||"(empty)"}</div>))}
-              </div>))}
-          </div>
-        </div>)}
-    </div>);
-}
-
-
-// The gate is opened through an event and drawn by <DayLockHost/> at App level, so it always sits above the page and
-// is never clipped or pushed under a table / zoomed container.
-function openDayLockGate(date,onOk){ try{ window.dispatchEvent(new CustomEvent("as-daylock",{detail:{date,onOk}})); }catch(e){ onOk&&onOk(); } }
-
-export function DayLockHost(){
-  const [cfg,setCfg]=useState(null);
-  useEffect(()=>{ const h=e=>setCfg(e.detail||null); window.addEventListener("as-daylock",h); return ()=>window.removeEventListener("as-daylock",h); },[]);
-  if(!cfg) return null;
-  return <DayLockGate date={cfg.date} onClose={()=>setCfg(null)} onOk={()=>{ const f=cfg.onOk; setCfg(null); try{ f&&f(); }catch(e){ console.error(e); } }}/>;
-}
-
-function DayLockGate({date,onOk,onClose}){
-  const needSet=!ownerPassIsSet();
-  const [pw,setPw]=useState(""); const [pw2,setPw2]=useState(""); const [err,setErr]=useState("");
-  const inp={width:"100%",height:36,border:"1px solid var(--as-border)",borderRadius:6,padding:"0 10px",fontSize:14,marginBottom:8,boxSizing:"border-box"};
-  const submit=()=>{
-    if(needSet){
-      if(pw.length<4){ setErr("The password must be at least 4 characters."); return; }
-      if(pw!==pw2){ setErr("The password and its confirmation do not match."); return; }
-      DB.setObj("security",lockPassSet(DB.getObj("security"),pw));
-    }
-    const r=dayReopen(date,pw); if(!r.ok){ setErr(r.error); return; }
-    onOk();
-  };
-  return (
-    <div data-pt="daylock-gate" style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center"}} onClick={onClose}>
-      <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:12,padding:"22px 24px",width:360,boxShadow:"0 24px 64px rgba(0,0,0,0.2)"}}>
-        <div style={{fontSize:16,fontWeight:700,color:"var(--as-text)",marginBottom:4}}>{needSet?"Owner Password Required":"This Day Is Locked"}</div>
-        <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:14,lineHeight:1.55}}>
-          {needSet
-            ? "Entries from previous days are locked. To edit this entry, first create an Owner password. Only the Owner can reopen a closed day, so keep this password private."
-            : `This entry belongs to ${fmtDate(date)}, which is closed. Enter the Owner password to reopen that day for ${REOPEN_MIN} minutes and continue.`}
-        </div>
-        <input data-pt="daylock-pw" type="password" autoFocus value={pw} onChange={e=>setPw(e.target.value)} onKeyDown={e=>e.key==="Enter"&&!needSet&&submit()} placeholder={needSet?"New Owner password":"Owner password"} style={inp}/>
-        {needSet&&<input data-pt="daylock-pw2" type="password" value={pw2} onChange={e=>setPw2(e.target.value)} onKeyDown={e=>e.key==="Enter"&&submit()} placeholder="Confirm password" style={inp}/>}
-        {err&&<div data-pt="daylock-err" style={{fontSize:13,color:"#DC2626",marginBottom:8}}>{err}</div>}
-        <div style={{display:"flex",gap:8,marginTop:4}}>
-          <button type="button" onClick={onClose} style={{flex:1,height:34,borderRadius:6,border:"1px solid var(--as-border)",background:"#fff",cursor:"pointer",fontSize:13,fontWeight:600,color:"var(--as-text)"}}>Cancel</button>
-          <button type="button" data-pt="daylock-go" onClick={submit} style={{flex:1.6,height:34,borderRadius:6,border:"none",background:"#1769e0",color:"#fff",cursor:"pointer",fontSize:13,fontWeight:600}}>{needSet?"Set Password & Reopen Day":"Reopen Day & Continue"}</button>
-        </div>
-      </div>
-    </div>);
-}
 
 
 // ── Change ONLY the statement (SOA) date of an existing entry — works on closed days, never touches stock/cash/reports ──
 function openSoaEdit(cfg){ try{ window.dispatchEvent(new CustomEvent("as-soa-edit",{detail:cfg})); }catch(e){ /* optional */ } }
 
 export function SoaEditHost({onSaved}){
-  const [cfg,setCfg]=useState(null); const [val,setVal]=useState(""); const [err,setErr]=useState(""); const [gate,setGate]=useState(false);
-  useEffect(()=>{ const h=e=>{ const c=e.detail; const rec=(DB.get(c.store)||[]).find(x=>x.id===c.id); if(!rec) return; setCfg({...c,date:rec.date}); setVal(rec.soaDate||""); setErr(""); setGate(false); };
+  const [cfg,setCfg]=useState(null); const [val,setVal]=useState(""); const [err,setErr]=useState("");
+  useEffect(()=>{ const h=e=>{ const c=e.detail; const rec=(DB.get(c.store)||[]).find(x=>x.id===c.id); if(!rec) return; setCfg({...c,date:rec.date}); setVal(rec.soaDate||""); setErr(""); };
     window.addEventListener("as-soa-edit",h); return ()=>window.removeEventListener("as-soa-edit",h); },[]);
   if(!cfg) return null;
   const save=()=>{
@@ -318,8 +221,6 @@ export function SoaEditHost({onSaved}){
         </div>
         <SoaDate stacked value={val} onChange={setVal} base={cfg.date}/>
         {err&&<div data-pt="soa-edit-err" style={{fontSize:13,color:"#DC2626",marginTop:8}}>{err}</div>}
-        {isDayLocked(cfg.date)&&!CUR_ID&&<button type="button" data-pt="soa-edit-reopen" onClick={()=>setGate(true)} style={{marginTop:10,background:"none",border:"none",padding:0,color:"#1769e0",fontSize:12.5,cursor:"pointer",textDecoration:"underline"}}>Need to change other details? Reopen this day (Owner password)</button>}
-        {gate&&<DayLockGate date={cfg.date} onClose={()=>setGate(false)} onOk={()=>{ setGate(false); setCfg(null); }}/>}
         <div style={{display:"flex",gap:8,marginTop:14}}>
           <button type="button" onClick={()=>setCfg(null)} style={{flex:1,height:34,borderRadius:6,border:"1px solid var(--as-border)",background:"#fff",cursor:"pointer",fontSize:13,fontWeight:600}}>Cancel</button>
           <button type="button" data-pt="soa-edit-save" onClick={save} style={{flex:1.4,height:34,borderRadius:6,border:"none",background:"#1769e0",color:"#fff",cursor:"pointer",fontSize:13,fontWeight:600}}>Save</button>
@@ -334,17 +235,14 @@ export function SoaEditHost({onSaved}){
 export const RowActionsMenu = ({ actions, entryDate }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
-  const [,lockTick]=useState(0);
-  useEffect(()=>{ const h=()=>lockTick(v=>v+1); window.addEventListener("as-day-lock",h); return ()=>window.removeEventListener("as-day-lock",h); },[]);
   useOutside(ref, () => setOpen(false));
 
-  const lockActive = !!entryDate && isDayLocked(entryDate);
-  const yearSealed = !!entryDate && isYearLocked(entryDate);
+  const yearSealed = !!entryDate && isMethodLocked(entryDate);   // before a costing-method change
   const shownActions = (yearSealed ? actions.filter(a=>a.guard===false) : actions).filter(a=>actionLevel(a.label)!==false);
 
   const handleClick = (a) => {
     setOpen(false);
-    const run = () => { if (lockActive && a.guard !== false) { openDayLockGate(entryDate,()=>a.onClick()); } else { a.onClick(); } };
+    const run = () => a.onClick();
     if (actionLevel(a.label)==="pin" && !approvalActive()) { askApproval(String(a.label).replace(/[^\w &/-]/g,"").trim()).then(ok=>{ if(ok) run(); }); }
     else run();
   };
@@ -352,7 +250,7 @@ export const RowActionsMenu = ({ actions, entryDate }) => {
   if(CUR_ID && !yearSealed && shownActions.length===0) return null;
 
   if(yearSealed && shownActions.length===0) return (
-    <div data-pt="year-sealed" title={yearLockMsg(entryDate)} style={{height:28,minWidth:28,display:"flex",justifyContent:"flex-end",alignItems:"center",color:"var(--as-text-3)"}}><LockKeyhole size={15}/></div>);
+    <div data-pt="method-sealed" title={methodLockMsg(entryDate)} style={{height:28,minWidth:28,display:"flex",justifyContent:"flex-end",alignItems:"center",color:"var(--as-text-3)"}}><LockKeyhole size={15}/></div>);
   return (
     <div ref={ref} style={{ position: "relative", height: 28, minWidth: 28, display: "flex", justifyContent: "flex-end" }}>
       {/* 3-dot trigger */}
@@ -387,7 +285,6 @@ export const RowActionsMenu = ({ actions, entryDate }) => {
               fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
               display:"flex",alignItems:"center",gap:3,
             }}>
-            {lockActive && a.guard !== false && <span style={{fontSize:12}}>🔒</span>}
             {a.label}
           </button>
         ))}

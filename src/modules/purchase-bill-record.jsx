@@ -15,7 +15,7 @@ import { AMT_MAX, DateTimeCell, PName, fmtAmt, fmtDateTime, partyLabel, round2 }
 import { costLockMsg, costTxBegin, costTxEnd, fifoEnsureAllocations, fifoLotUsage, lastPurchaseRate, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { PagerBar, logPriceChange, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
-import { yearLockMsg } from "./locks.jsx";
+import { methodLockMsg } from "./locks.jsx";
 import { staffAllowInvFields } from "./permissions.jsx";
 import { buildBillReceiptHTML, buildReportHTML, hiddenIdx, openPrintWindow } from "./print.jsx";
 import { billOpts } from "./print-options.jsx";
@@ -446,7 +446,7 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
   };
   const save = ()=>{ if(srv){ serverSave(); return; } try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
   const saveRaw = ()=>{
-    { const ym=yearLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
+    { const ym=methodLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
     const __tx=costTxBegin();
     if(cart.length===0){setErrMsg("Add at least one item.");return;}
     if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}

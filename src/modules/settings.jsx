@@ -20,12 +20,12 @@ import { REP_OPT_DEFAULTS } from "./financial-reports.jsx";
 import { fmtDate } from "./format-utils.jsx";
 import { costLog, costMethodNow, fifoNum, recomputeItemCost } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
-import { REOPEN_MIN, methodLockDate, ownerPassIsSet, yearClose, yearCloseIssues, yearFingerprint, yearList, yearRecs, yearReopen, yearReopenBlock } from "./locks.jsx";
+import { methodLockDate } from "./locks.jsx";
 import { LockDatesCard } from "./lock-dates.jsx";
 import { CUR_ID, STAFF_OPT_DEFAULTS, navAllowed } from "./permissions.jsx";
 import { BILL_OPT_DEFAULTS } from "./print-options.jsx";
 import { RET_OPT_DEFAULTS } from "./sale-return.jsx";
-import { ErrBox, OwnerDayPanel, useBackState } from "./shell-widgets.jsx";
+import { ErrBox, useBackState } from "./shell-widgets.jsx";
 import { Btn, Inp, Label, Modal, Sel } from "./ui-kit.jsx";
 
 // ══════════════════════════════════════════════════════════════
@@ -36,104 +36,13 @@ export const showNotice = msg => window.dispatchEvent(new CustomEvent("as-notice
    // msg: text, or {title,msg}
 
 
-function YearActionModal({mode,b,onClose,onDone}){
-  const needSet=!ownerPassIsSet();
-  const [pw,setPw]=useState(""); const [pw2,setPw2]=useState(""); const [reason,setReason]=useState(""); const [err,setErr]=useState("");
-  const issues=mode==="close"?yearCloseIssues(b):[];
-  const inp={width:"100%",height:36,border:"1px solid var(--as-border)",borderRadius:6,padding:"0 10px",fontSize:14,marginBottom:8,boxSizing:"border-box"};
-  const submit=()=>{
-    if(needSet){
-      if(pw.length<4){ setErr("The password must be at least 4 characters."); return; }
-      if(pw!==pw2){ setErr("The password and its confirmation do not match."); return; }
-      DB.setObj("security",lockPassSet(DB.getObj("security"),pw));
-    }
-    const r=mode==="close"?yearClose(b,pw):yearReopen(b,pw,reason);
-    if(!r.ok){ setErr(r.error||"Not possible."); return; }
-    onDone(mode);
-  };
-  return (
-    <Modal title={mode==="close"?`Close Financial Year ${b.label}`:`Reopen Financial Year ${b.label}`} onClose={onClose} width={470}>
-      <div data-pt="fy-modal">
-        <div style={{fontSize:13,color:"var(--as-text-2)",lineHeight:1.6,marginBottom:12}}>
-          {mode==="close"
-            ? `Closing seals every entry dated ${fmtDate(b.from)} to ${fmtDate(b.to)}: Edit and Cancel disappear from them and nothing in this year can change. Only the Owner can reopen the year, and only from Settings. Make a backup first.`
-            : `Reopening lets the Owner correct entries of ${fmtDate(b.from)} to ${fmtDate(b.to)} again (each previous day still needs the Owner password). Close the year again when the corrections are done. This action is recorded.`}
-        </div>
-        {mode==="close"&&(
-          <div style={{marginBottom:12}}>
-            <div style={{fontSize:13,fontWeight:700,color:"var(--as-text-2)",textTransform:"uppercase",letterSpacing:.4,marginBottom:6}}>Checks</div>
-            {issues.length===0
-              ? <div data-pt="fy-checks-ok" style={{fontSize:13,color:C.green[700],fontWeight:600}}>All checks passed.</div>
-              : <div data-pt="fy-checks-bad" style={{background:C.red[50],borderRadius:6,padding:"8px 10px"}}>{issues.slice(0,8).map((x,i)=><div key={i} style={{fontSize:13,color:C.red[600],marginBottom:3}}>• {x}</div>)}{issues.length>8&&<div style={{fontSize:13,color:C.red[600]}}>…and {issues.length-8} more.</div>}</div>}
-          </div>)}
-        {mode==="reopen"&&<input data-pt="fy-reason" value={reason} onChange={e=>setReason(e.target.value)} placeholder="Reason for reopening (required)" style={inp}/>}
-        <input data-pt="fy-pw" type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder={needSet?"Create Owner password":"Owner password"} style={inp}/>
-        {needSet&&<input data-pt="fy-pw2" type="password" value={pw2} onChange={e=>setPw2(e.target.value)} placeholder="Confirm password" style={inp}/>}
-        {err&&<div data-pt="fy-err" style={{fontSize:13,color:C.red[600],marginBottom:8}}>{err}</div>}
-        <div style={{display:"flex",gap:8,marginTop:4}}>
-          <button type="button" onClick={onClose} style={{flex:1,height:36,borderRadius:6,border:"1px solid var(--as-border)",background:"#fff",cursor:"pointer",fontSize:13,fontWeight:600,color:"var(--as-text)"}}>Cancel</button>
-          <button type="button" data-pt="fy-go" disabled={mode==="close"&&issues.length>0} onClick={submit}
-            style={{flex:1.6,height:36,borderRadius:6,border:"none",background:(mode==="close"&&issues.length>0)?"#9CA3AF":"#1769e0",color:"#fff",cursor:(mode==="close"&&issues.length>0)?"not-allowed":"pointer",fontSize:13,fontWeight:600}}>
-            {mode==="close"?"Close Year":"Reopen Year"}</button>
-        </div>
-      </div>
-    </Modal>);
-}
-
-
-function FinancialYearCard({ fyMonth, onFyMonth, onBackup, card, ttl }) {
-  const [, force] = useState(0);
-  const [act, setAct] = useState(null);
-  const [note, setNote] = useState("");
+function FinancialYearCard({ fyMonth, onFyMonth, card, ttl }) {
   const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const rows = yearList().slice().reverse();
-  const anyClosed = yearRecs().length>0;
-  const th = {padding:"8px 10px",fontSize:12.5,fontWeight:600,color:"var(--as-text-3)",textTransform:"uppercase",letterSpacing:.4,borderBottom:`1px solid ${C.slate[200]}`,textAlign:"left"};
-  const td = {padding:"9px 10px",fontSize:13,color:"var(--as-text)",borderTop:`1px solid ${C.slate[100]}`,verticalAlign:"middle"};
-  const btn = (bg,fg,bd)=>({height:30,padding:"0 12px",borderRadius:6,border:bd||"none",background:bg,color:fg,cursor:"pointer",fontSize:13,fontWeight:600});
-  const ml = methodLockDate();
-  const done = mode => { setAct(null); setNote(mode==="close"?"✓ Financial year closed. All its entries are sealed.":"✓ Financial year reopened."); try{ onBackup&&onBackup(); }catch(e){ /* optional */ } force(n=>n+1); };
   return (
     <div style={card}>
       <div style={ttl}>Financial Year</div>
       <div style={{maxWidth:300,marginBottom:6}}><Label>Year Starts On (1st of)</Label>
-        <Sel value={String(fyMonth||1)} onChange={v=>onFyMonth(parseInt(v))} disabled={anyClosed}>{MONTHS.map((m,i)=><option key={m} value={i+1}>{m}</option>)}</Sel></div>
-      {anyClosed&&<div style={{fontSize:13,color:"var(--as-text-3)",marginBottom:12}}>The start month is locked once a year has been closed.</div>}
-      <div style={{overflowX:"auto",marginTop:10}}>
-        <table style={{width:"100%",borderCollapse:"collapse"}}>
-          <thead><tr><th style={th}>Year</th><th style={th}>Period</th><th style={th}>Status</th><th style={{...th,textAlign:"right"}}>Action</th></tr></thead>
-          <tbody>{rows.map(y=>{
-            const rec=y.rec; const sealedByMethod=!!(ml&&y.to<ml);
-            let status="Open", col=C.slate[600], bg=C.slate[100];
-            if(y.current){ status="Current"; col=C.indigo[600]; bg="#E0E7FF"; }
-            else if(rec&&rec.status==="closed"){ status="Closed"; col=C.green[700]; bg="#DCFCE7"; }
-            else if(rec&&rec.status==="reopened"){ status="Reopened"; col="#B45309"; bg="#FEF3C7"; }
-            else if(sealedByMethod){ status="Locked"; col=C.green[700]; bg="#DCFCE7"; }
-            else if(y.to<todayS()){ status="Ended, not closed"; col="#B45309"; bg="#FEF3C7"; }
-            const fp = rec&&rec.status==="closed" ? yearFingerprint(rec.from,rec.to) : null;
-            const tampered = fp && fp.hash!==rec.hash;
-            const blk = rec&&rec.status==="closed" ? yearReopenBlock(y) : "";
-            return (
-              <tr key={y.from} data-pt={`fy-row-${y.from}`}>
-                <td style={{...td,fontWeight:700}}>{y.label}</td>
-                <td style={td}>{fmtDate(y.from)} – {fmtDate(y.to)}</td>
-                <td style={td}>
-                  <span data-pt={`fy-status-${y.from}`} style={{fontSize:12.5,fontWeight:700,padding:"3px 10px",borderRadius:12,background:bg,color:col}}>{status}</span>
-                  {tampered&&<div data-pt={`fy-tamper-${y.from}`} style={{fontSize:12.5,color:C.red[600],marginTop:4,fontWeight:600}}>Records of this year changed after it was closed.</div>}
-                  {rec&&rec.status==="reopened"&&rec.reopenReason&&<div style={{fontSize:12.5,color:"var(--as-text-3)",marginTop:4}}>Reason: {rec.reopenReason}</div>}
-                  {sealedByMethod&&!rec&&<div style={{fontSize:12.5,color:"var(--as-text-3)",marginTop:4}}>Sealed by the costing method change on {fmtDate(ml)}.</div>}
-                </td>
-                <td style={{...td,textAlign:"right"}}>
-                  {!y.current&&!sealedByMethod&&(!rec||rec.status!=="closed")&&<button type="button" data-pt={`fy-close-${y.from}`} onClick={()=>{setNote("");setAct({mode:"close",b:y});}} style={btn("#1769e0","#fff")}>{rec&&rec.status==="reopened"?"Close Again":"Close Year"}</button>}
-                  {rec&&rec.status==="closed"&&!blk&&<button type="button" data-pt={`fy-reopen-${y.from}`} onClick={()=>{setNote("");setAct({mode:"reopen",b:y});}} style={btn("#fff","#B45309","1px solid #FCD34D")}>Reopen Year</button>}
-                  {rec&&rec.status==="closed"&&blk&&<span data-pt={`fy-block-${y.from}`} style={{fontSize:12.5,color:"var(--as-text-3)",display:"inline-block",maxWidth:240,textAlign:"right"}}>{blk}</span>}
-                </td>
-              </tr>);
-          })}</tbody>
-        </table>
-      </div>
-      {note&&<div data-pt="fy-note" style={{fontSize:13,fontWeight:600,marginTop:12,color:C.green[700]}}>{note}</div>}
-      {act&&<YearActionModal mode={act.mode} b={act.b} onClose={()=>setAct(null)} onDone={done}/>}
+        <Sel value={String(fyMonth||1)} onChange={v=>onFyMonth(parseInt(v))}>{MONTHS.map((m,i)=><option key={m} value={i+1}>{m}</option>)}</Sel></div>
     </div>
   );
 }
@@ -1545,12 +1454,11 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
 
           <div style={{...gridCard,gridColumn:"1 / -1"}}>
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
-              <div style={{...sectionTitle,marginBottom:0}}>Day Lock & Owner Password</div>
-              <span style={{fontSize:12.5,fontWeight:700,padding:"3px 10px",borderRadius:12,background:"#DCFCE7",color:C.green[700]}}>Always On</span>
+              <div style={{...sectionTitle,marginBottom:0}}>Owner Password</div>
+              
             </div>
             <div style={helpTx}>
-              Entries from previous days are always locked. Only the Owner can reopen a day, by entering the Owner password.
-              A reopened day locks itself again after {REOPEN_MIN} minutes.
+              To close a period so that its entries can not be changed, use Settings, Lock Dates.
             </div>
             {hasLockPass && (
               <div style={{marginBottom:12}}>
@@ -1568,7 +1476,6 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
               <div style={{fontSize:13,fontWeight:600,marginBottom:12,color:lockMsg.type==="ok"?C.green[700]:C.red[600]}}>{lockMsg.text}</div>
             )}
             <Btn onClick={saveLockPassword} variant="primary" size="md">{hasLockPass?"Change Owner Password":"Set Owner Password"}</Btn>
-            <OwnerDayPanel/>
           </div>
           </div>
         )}

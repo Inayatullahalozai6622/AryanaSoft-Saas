@@ -15,7 +15,7 @@ import { DateTimeCell, PName, fmtAmt, fmtDate, fmtDateTime, timeAgo, wrapText } 
 import { nextSort, sortRows } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
 import { calcCustomerDisplayBalance } from "./ledger.jsx";
-import { yearLockMsg } from "./locks.jsx";
+import { methodLockMsg } from "./locks.jsx";
 import { buildReportHTML, openPrintWindow, printCompanyHeader, printFooterBlock, printPartyLedger, printTitleBar, rpEsc } from "./print.jsx";
 import { DateChips, ErrBox, RowActionsMenu, useBackState } from "./shell-widgets.jsx";
 import { discountEntrySync, playConfirmSound } from "./sounds-discounts.jsx";
@@ -34,7 +34,7 @@ export const payOpts=()=>({...PAY_OPT_DEFAULTS,...(DB.getObj("company").payOpts|
 
 // Cancel / Reverse is allowed only on the day the entry was made (Settings > Payment Options, applies to every module)
 export const cancelDayMsg=date=>{
-  { const ym=yearLockMsg(date); if(ym) return ym; }
+  { const ym=methodLockMsg(date); if(ym) return ym; }
   if(!payOpts().sameDay) return "";
   return (date && date!==todayS()) ? `This entry is dated ${fmtDate(date)}. Cancel / Reverse is allowed only on the same day. Please create a return or a correcting entry instead.` : "";
 };
