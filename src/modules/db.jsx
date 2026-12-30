@@ -24,6 +24,7 @@ const SNAP_KEY = "aryanasoft_snapshot";
 
 export let _dbRecovered = false, _saveFailed = false;
 
+/** @returns {Record<string, any>} */
 export function dbLoad() {
   if (_dbCache) return _dbCache;
   try { _dbCache = JSON.parse(localStorage.getItem(DB_KEY) || "{}"); }

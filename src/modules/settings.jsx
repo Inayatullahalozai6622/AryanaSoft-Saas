@@ -21,7 +21,8 @@ import { fmtDate } from "./format-utils.jsx";
 import { costLog, costMethodNow, fifoNum, recomputeItemCost } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
 import { methodLockDate } from "./locks.jsx";
-import { LockDatesCard } from "./lock-dates.jsx";
+import { LockDatesCard } from "./lock-dates.tsx";
+import { ChangeHistoryCard } from "./change-history.tsx";
 import { CUR_ID, STAFF_OPT_DEFAULTS, navAllowed } from "./permissions.jsx";
 import { BILL_OPT_DEFAULTS } from "./print-options.jsx";
 import { RET_OPT_DEFAULTS } from "./sale-return.jsx";
@@ -136,6 +137,7 @@ function CostingSettings({ onBackup, fyMonth, onFyMonth }) {
       </div>
       <FinancialYearCard fyMonth={fyMonth} onFyMonth={onFyMonth} onBackup={onBackup} card={card} ttl={ttl}/>
       <LockDatesCard card={card} ttl={ttl}/>
+      <ChangeHistoryCard card={card} ttl={ttl}/>
       <div style={card}>
         <div style={ttl}>Method History</div>
         {log.length===0 ? <div style={{fontSize:13,color:"var(--as-text-3)"}}>No changes yet. FIFO has been used from the start.</div> : (

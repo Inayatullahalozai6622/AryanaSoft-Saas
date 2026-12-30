@@ -9,6 +9,7 @@ export const Label = ({children}) => (
 );
 
 
+/** @param {{value:any, onChange:(v:string)=>void, placeholder?:string, type?:string, style?:object, disabled?:boolean}} props */
 export const Inp = ({value,onChange,placeholder,type="text",style={},disabled=false}) => (
   <input value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} type={type}
     disabled={disabled}
@@ -159,6 +160,7 @@ export function useFitZoom(){
   return box;
 }
 
+/** @param {{headers:any[], colRight?:number[], sort?:any, hide?:any, children?:any}} props */
 export const Tbl = ({headers, colRight=[], sort, hide, children}) => {
   const fitRef=useFitZoom();
   const autoSn = !(headers&&headers[0]==="#");
@@ -217,6 +219,7 @@ export const SortHeadRow = ({heads, keys, right=[], sort}) => (
 );
 
 
+/** @param {{children?:any, isTotal?:boolean, onClick?:(e?:any)=>void, style?:object}} props */
 export const TR = ({children,isTotal=false,onClick,style={}}) => (
   <tr className={isTotal?"":"trow"} data-nosn={isTotal?"1":undefined} onClick={onClick}
     style={{
@@ -230,6 +233,7 @@ export const TR = ({children,isTotal=false,onClick,style={}}) => (
 );
 
 
+/** @param {{children?:any, right?:boolean, bold?:boolean, color?:string, muted?:boolean, style?:object}} props */
 export const TD = ({children,right=false,bold=false,color,muted=false,style={}}) => (
   <td style={{
     padding:"10px 14px",
