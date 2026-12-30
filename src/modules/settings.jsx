@@ -136,8 +136,6 @@ function CostingSettings({ onBackup, fyMonth, onFyMonth }) {
         {msg.text&&<div style={{fontSize:13,fontWeight:600,marginTop:12,color:msg.type==="ok"?C.green[700]:C.red[600]}}>{msg.text}</div>}
       </div>
       <FinancialYearCard fyMonth={fyMonth} onFyMonth={onFyMonth} onBackup={onBackup} card={card} ttl={ttl}/>
-      <LockDatesCard card={card} ttl={ttl}/>
-      <ChangeHistoryCard card={card} ttl={ttl}/>
       <div style={card}>
         <div style={ttl}>Method History</div>
         {log.length===0 ? <div style={{fontSize:13,color:"var(--as-text-3)"}}>No changes yet. FIFO has been used from the start.</div> : (
@@ -259,7 +257,7 @@ const SETTINGS_SECTIONS=[
   {id:"display",group:"System",label:"Display & Alerts",desc:"Display size, date range, list style, sound and reminders.",kw:"short numbers kpi cards 100k display size zoom font date range list style paging hotkeys sound overdue backup reminder"},
   {id:"staff",group:"System",label:"Staff & HR",desc:"Idle lock, attendance and salary rules, shifts, discount and cost limits.",kw:"staff employee hr salary attendance leave shift idle lock discount limit below cost hide cost"},
   {id:"calculator",group:"System",label:"Calculator",desc:"Top bar calculator options and tax rate.",kw:"calculator tax rate memory history"},
-  {id:"security",group:"System",label:"Security",desc:"Login, recovery key, Owner password and day lock.",kw:"password login lock security owner reopen day audit trail"},
+  {id:"security",group:"System",label:"Security & Locks",desc:"Lock dates, change history, login and passwords.",kw:"lock date period close hard exception history password login lock security owner reopen day audit trail"},
   {id:"backup",group:"System",label:"Backup & Data",desc:"Backup, restore and data tools.",kw:"backup restore import export delete data"},
 ];
 
@@ -1418,6 +1416,12 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
 
         {vis("security") && (
           <div style={gridWrap}>
+          <LockDatesCard card={{...gridCard,gridColumn:"1 / -1"}} ttl={sectionTitle}/>
+          {methodLockDate() && <div style={{...gridCard,gridColumn:"1 / -1"}}>
+            <div style={sectionTitle}>Costing Method Lock</div>
+            <div style={helpTx}>Entries before {fmtDate(methodLockDate())} are locked because the costing method changed on that date. This is automatic.</div>
+          </div>}
+          <ChangeHistoryCard card={{...gridCard,gridColumn:"1 / -1"}} ttl={sectionTitle}/>
           <div style={gridCard}>
             <div style={sectionTitle}>Login Credentials</div>
             <div style={helpTx}>Change the username and password used to sign in to this software.</div>
@@ -1460,7 +1464,7 @@ function SettingsModuleInner({navigate,embed,onEmbedClose,onDirty}) {
               
             </div>
             <div style={helpTx}>
-              To close a period so that its entries can not be changed, use Settings, Lock Dates.
+              Used to approve a staff action that needs the Owner. It does not lock any dates; for that use Lock Dates above.
             </div>
             {hasLockPass && (
               <div style={{marginBottom:12}}>
