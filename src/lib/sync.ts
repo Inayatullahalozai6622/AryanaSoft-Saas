@@ -112,7 +112,7 @@ const localHash = (d: Rec, coll: string, id: string): string | null => {
 };
 
 async function fullLoad(keepLocalIfEmpty = false): Promise<{ empty: boolean }> {
-  const { data, error } = await supabase.rpc("cloud_load", { p_company: company });
+  const { data, error } = await supabase!.rpc("cloud_load", { p_company: company });
   if (error) throw error;
   const res = data as { chg: number; colls: Record<string, { blob: boolean; docs: ServerDoc[] }> };
   const d = dbLoad() as Rec; const names = Object.keys(res.colls || {});
@@ -186,7 +186,7 @@ export async function flushNow(): Promise<void> {
         }
       }
       const batch = state.outbox[0]; gate("saving");
-      const { data, error } = await withTimeout<{ data: unknown; error: unknown }>(supabase.rpc("cloud_commit", { p_company: company, p_batch: batch.id, p_ops: batch.ops }), 20000);
+      const { data, error } = await withTimeout<{ data: unknown; error: unknown }>(supabase!.rpc("cloud_commit", { p_company: company, p_batch: batch.id, p_ops: batch.ops }), 20000);
       if (error) {
         const m = msgOf(error);
         if (/CONFLICT/.test(m)) { await revertToServer("Another user changed the same record at the same moment, so your last change was NOT saved. The latest data has been loaded. Please check it and repeat your change."); return; }
@@ -226,7 +226,7 @@ export async function pullNow(): Promise<void> {
   if (!ready || busy || stopped || state.outbox.length) return;
   busy = true;
   try {
-    const { data, error } = await supabase.rpc("cloud_changes", { p_company: company, p_since: state.chg });
+    const { data, error } = await supabase!.rpc("cloud_changes", { p_company: company, p_since: state.chg });
     if (error) throw error;
     const res = data as { chg: number; rows: ChangeRow[] }; if (!res.rows.length) { state.chg = res.chg; return; }
     const d = dbLoad() as Rec; let touched = false;

@@ -32,6 +32,7 @@ const SERVER_TEXT = [
   [/VALIDATION: .*staff nahi/, "Employee not found."],
   [/VALIDATION: .*password/, "Password must be 6 to 72 characters."],
 ];
+/** @returns {string} */
 export function niceError(e) {
   const m = String((e && (e.message || e.error_description)) || e || "");
   if (/Invalid login credentials/i.test(m)) return "Incorrect email, username or password.";
