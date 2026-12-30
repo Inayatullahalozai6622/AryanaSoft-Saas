@@ -51,9 +51,11 @@ AS=$S ok "staff with add perm can add a return" "$(ret sale_returns r7 SRT-0007 
 # closed year / closed day
 ok "old bill 2025" '[{"coll":"bills","id":"o1","op":"put","base":null,"data":{"id":"o1","no":"INV-0100","type":"sale","date":"2025-06-01","items":[{"itemId":"i1","name":"Soap","qty":5,"rate":10,"amount":50}],"subTotal":50,"discAmt":0,"netTotal":50}}]'
 ok "old return 2025" "$(ret sale_returns o2 SRT-0100 o1 1 10 10 0 10 10 0 '' null 2025-06-02)"
-ok "close 2025" '[{"coll":"year_closings","id":"y25","op":"put","base":null,"data":{"id":"y25","status":"closed","from":"2025-01-01","to":"2025-12-31"}}]'
-no "return inside closed year is refused" "$(ret sale_returns o3 SRT-0101 o1 1 10 10 0 10 10 0 '' null 2025-06-03)" "closed financial year"
-no "cancel of a return of closed year is refused" '[{"coll":"sale_returns","id":"o2","op":"del","base":1}]' "closed financial year"
-ok "close today" '[{"coll":"closed_days","id":"cd1","op":"put","base":null,"data":{"id":"cd1","date":"'$TODAY'"}}]'
-no "editing a return of a closed day is refused" "$(ret sale_returns r1 SRT-0001 s1 2 50 100 0 100 100 0 '' 1)" "closed day"
+# lock dates replace the old year close
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','2025-12-31','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+no "return inside closed year is refused" "$(ret sale_returns o3 SRT-0101 o1 1 10 10 0 10 10 0 '' null 2025-06-03)" "locked period"
+no "cancel of a return of closed year is refused" '[{"coll":"sale_returns","id":"o2","op":"del","base":1}]' "locked period"
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','$TODAY','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+no "editing a return of a closed day is refused" "$(ret sale_returns r1 SRT-0001 s1 2 50 100 0 100 100 0 '' 1)" "locked period"
+$Q -c "delete from accounting_locks where company_id='$CO'" >/dev/null
 exit $F

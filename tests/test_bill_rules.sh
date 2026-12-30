@@ -36,21 +36,16 @@ expect_no "negative damaged stock is refused" '[{"coll":"inventory","id":"i1","o
 expect_ok "stock down to exactly zero is fine" '[{"coll":"inventory","id":"i1","op":"put","base":1,"data":{"id":"i1","name":"Soap","openingStock":100,"openingCost":10,"stock":0,"dmgStock":0}}]'
 # closed financial year
 expect_ok "an old bill (2025) before the year is closed" "$(bill old1 sale 2025-06-01 1 100 100 0 100)"
-expect_ok "owner closes year 2025" '[{"coll":"year_closings","id":"y25","op":"put","base":null,"data":{"id":"y25","status":"closed","from":"2025-01-01","to":"2025-12-31"}}]'
-expect_no "new bill inside the closed year is refused" "$(bill old2 sale 2025-07-01 1 100 100 0 100)" "closed financial year"
-BASE=1 expect_no "editing a bill of the closed year is refused" "$(BASE=1 bill old1 sale 2025-06-01 2 100 200 0 200)" "closed financial year"
-expect_no "cancelling (deleting) a bill of the closed year is refused" '[{"coll":"bills","id":"old1","op":"del","base":1}]' "closed financial year"
+# lock dates replace the old year close
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','2025-12-31','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+expect_no "new bill inside the closed year is refused" "$(bill old2 sale 2025-07-01 1 100 100 0 100)" "locked period"
+BASE=1 expect_no "editing a bill of the closed year is refused" "$(BASE=1 bill old1 sale 2025-06-01 2 100 200 0 200)" "locked period"
+expect_no "cancelling (deleting) a bill of the closed year is refused" '[{"coll":"bills","id":"old1","op":"del","base":1}]' "locked period"
 # closed day
-expect_ok "close today" '[{"coll":"closed_days","id":"cd1","op":"put","base":null,"data":{"id":"cd1","date":"'$TODAY'"}}]'
-expect_no "editing a bill of a closed day is refused" "$(BASE=1 bill s1 sale $TODAY 3 50 150 10 140)" "closed day"
-expect_no "cancelling a bill of a closed day is refused" '[{"coll":"bills","id":"s1","op":"del","base":1}]' "closed day"
-FUT=$(( $(date +%s) * 1000 + 600000 ))
-expect_ok "owner reopens today (blob)" '[{"coll":"day_reopen","id":"__blob__","op":"put","base":null,"data":{"'$TODAY'":'$FUT'}}]'
-S1REV=$($Q -c "select rev from cloud_docs where company_id='$CO' and coll='bills' and id='s1'")   # the server may have refreshed the cost on the sale line, so the revision moved
-expect_ok "editing is allowed while the day is reopened" "$(BASE=$S1REV bill s1 sale $TODAY 3 50 150 10 140)"
-PAST=$(( $(date +%s) * 1000 - 600000 ))
-expect_ok "reopen time runs out" '[{"coll":"day_reopen","id":"__blob__","op":"put","base":1,"data":{"'$TODAY'":'$PAST'}}]'
-expect_no "editing is refused again after the reopen time ends" "$(BASE=2 bill s1 sale $TODAY 4 50 200 10 190)" "closed day"
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','$TODAY','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+expect_no "editing a bill of a closed day is refused" "$(BASE=1 bill s1 sale $TODAY 3 50 150 10 140)" "locked period"
+expect_no "cancelling a bill of a closed day is refused" '[{"coll":"bills","id":"s1","op":"del","base":1}]' "locked period"
+$Q -c "delete from accounting_locks where company_id='$CO'" >/dev/null
 # other collections are untouched
 expect_ok "other lists are not affected by bill rules" '[{"coll":"testlist","id":"c1","op":"put","base":null,"data":{"id":"c1","name":"Ali"}}]'
 exit $F

@@ -105,9 +105,10 @@ has "a cancelled bill can not be cancelled again" "$(C 4)" "already cancelled"
 has "a sold item can not be deleted" "$(as $OWNER "select product_delete('$CO',(select id from products where company_id='$CO' and doc_id='$A'))")" "can not be deleted"
 OLD=$(S "{\"requestId\":\"$(rid)\",\"date\":\"2026-01-05\",$(B 1 30 0)}" | sed -E 's/.*"id": "([0-9a-f-]{36})", "no".*/\1/')
 has "an older bill is not cancelled (same day only)" "$(as $OWNER "select sale_cancel('$CO','$OLD',1,'late')")" "only on the day"
-$Q -c "insert into cloud_docs (company_id,coll,id,data,chg) values ('$CO','year_closings','y1','{\"id\":\"y1\",\"status\":\"closed\",\"from\":\"2026-01-01\",\"to\":\"2026-01-31\"}',1)" >/dev/null
-has "a closed year refuses edit" "$(as $OWNER "select sale_update('$CO','$OLD', \$j\${\"version\":1,\"reason\":\"late fix\",$(B 1 30 0)}\$j\$::jsonb)")" "year is closed"
-has "a closed year refuses a new bill" "$(S "{\"requestId\":\"$(rid)\",\"date\":\"2026-01-06\",$(B 1 30 0)}")" "year is closed"
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','2026-01-31','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+has "a locked period refuses edit" "$(as $OWNER "select sale_update('$CO','$OLD', \$j\${\"version\":1,\"reason\":\"late fix\",$(B 1 30 0)}\$j\$::jsonb)")" "locked"
+has "a locked period refuses a new bill" "$(S "{\"requestId\":\"$(rid)\",\"date\":\"2026-01-06\",$(B 1 30 0)}")" "locked"
+$Q -c "delete from accounting_locks where company_id='$CO'" >/dev/null
 is "trial balance is balanced after all" "$(as $OWNER "select trial_balance('$CO')->>'balanced'")" "true"
 $Q -c "$CLEAN" >/dev/null
 exit $F

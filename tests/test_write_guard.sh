@@ -18,10 +18,6 @@ no "browser can not fake a server entry" "$(put $O expenses y1 '{"id":"y1","serv
 ok "owner salary path: expense" "$(put $O expenses s1 '{"id":"s1","amount":5}')"
 ok "owner salary path: cash row" "$(put $O cashbook s2 '{"id":"s2","amount":5,"type":"out"}')"
 no "cashier can not rewrite a record into investments" "$(put $CASH investments s1 "$R")"
-ok "cashier closes a past day" "$(put $CASH closed_days __blob__ '[{"date":"2026-01-01"}]')"
-REV=$($Q -c "select rev from cloud_docs where company_id='$CO' and coll='closed_days'")
-no "cashier can not open it again" "$(put $CASH closed_days __blob__ '[]' $REV)"
-no "cashier can not close the future" "$(put $CASH closed_days __blob__ '[{"date":"2026-01-01"},{"date":"2099-01-01"}]' $REV)"
 ok "storekeeper (PIN level) stock adjust still saves" "$(put $STORE stock_movements m1 '{"id":"m1","itemId":"none","type":"in","qty":1}')"
 for p in "$CASH sale add yes" "$CASH sale edit pin" "$CASH investment edit no" "$MAN purchase add yes" "$STORE sale add no"; do set -- $p
  g=$(as $1 "select perm_level('$CO','$2','$3')"); [[ $g == $4 ]] && echo "PASS  level $2.$3 = $4" || { echo "FAIL  level $2.$3 $g"; F=1; }; done

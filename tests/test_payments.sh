@@ -99,9 +99,11 @@ AS=$S ok "...and its customer-side copy" "$(put customer_payments v5c "$(cpay v5
 
 # ---------- closed year / closed day ----------
 ok "old payment 2025" "$(DATE=2025-06-02 put customer_payments o2 "$(DATE=2025-06-02 cpay o2 PAY-0100 receive cash 10 0)")"
-ok "close 2025" '[{"coll":"year_closings","id":"y25","op":"put","base":null,"data":{"id":"y25","status":"closed","from":"2025-01-01","to":"2025-12-31"}}]'
-no "payment inside closed year is refused" "$(DATE=2025-06-03 put customer_payments o3 "$(DATE=2025-06-03 cpay o3 PAY-0101 receive cash 10 0)")" "closed financial year"
-no "cancel of a payment of a closed year is refused" '[{"coll":"customer_payments","id":"o2","op":"del","base":1}]' "closed financial year"
-ok "close today" '[{"coll":"closed_days","id":"cd1","op":"put","base":null,"data":{"id":"cd1","date":"'$TODAY'"}}]'
-no "editing a payment of a closed day is refused" "$(put customer_payments p1 "$(cpay p1 PAY-0001 receive cash 999 0)" 1)" "closed day"
+# lock dates replace the old year close
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','2025-12-31','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+no "payment inside closed year is refused" "$(DATE=2025-06-03 put customer_payments o3 "$(DATE=2025-06-03 cpay o3 PAY-0101 receive cash 10 0)")" "locked period"
+no "cancel of a payment of a closed year is refused" '[{"coll":"customer_payments","id":"o2","op":"del","base":1}]' "locked period"
+$Q -c "insert into accounting_locks(company_id,locked_through,locked_by) values ('$CO','$TODAY','00000000-0000-0000-0000-000000000000') on conflict (company_id) do update set locked_through=excluded.locked_through" >/dev/null
+no "editing a payment of a closed day is refused" "$(put customer_payments p1 "$(cpay p1 PAY-0001 receive cash 999 0)" 1)" "locked period"
+$Q -c "delete from accounting_locks where company_id='$CO'" >/dev/null
 exit $F
