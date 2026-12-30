@@ -1,5 +1,6 @@
 #!/bin/bash
 # Server rules for sale / purchase bills and stock (migration 0007)
+. "$(dirname "$0")/old_path_open.sh"
 Q="psql -X -q -t -A -d aryana"
 OWNER=11111111-1111-1111-1111-111111111111
 CO=aaaaaaaa-0000-0000-0000-000000000001

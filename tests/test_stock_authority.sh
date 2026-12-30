@@ -2,6 +2,7 @@
 # Migration 0024: STOCK AND COST BELONG TO THE SERVER. After every save that touches an item the server recomputes it with the costing engine and
 # writes the stock / cost / value itself; the figures the browser sends are replaced; a difference is logged; a save the history makes impossible is refused.
 # All saves are sent as the browser role (authenticated). Run after test_sale.sh (shops and users).
+. "$(dirname "$0")/old_path_open.sh"
 Q="psql -X -q -t -A -d aryana"
 OWNER=11111111-1111-1111-1111-111111111111
 CO=aaaaaaaa-0000-0000-0000-000000000001

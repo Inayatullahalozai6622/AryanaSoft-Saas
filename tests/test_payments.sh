@@ -1,5 +1,6 @@
 #!/bin/bash
 # Server rules for Customer Payment / Supplier Payment (migration 0010)
+. "$(dirname "$0")/old_path_open.sh"
 Q="psql -X -q -t -A -d aryana"
 OWNER=11111111-1111-1111-1111-111111111111
 S=22222222-2222-2222-2222-222222222222
