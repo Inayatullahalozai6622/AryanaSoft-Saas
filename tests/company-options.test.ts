@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 const calls: { fn: string; args: any }[] = [];
 let serverRev = 0, serverSettings: any = {}, refuse = "";
-vi.mock("../../src/lib/supabase.js", () => ({
+vi.mock("../src/lib/supabase.js", () => ({
   supabase: { rpc: async (fn: string, args: any) => {
     calls.push({ fn, args });
     const view = () => { const { name, currency, fyStartMonth, ...rest } = serverSettings; return { rev: serverRev, settings: rest, name: name ?? "Shop", currency: currency ?? "Rs.", fy_start_month: fyStartMonth ?? 1 }; };
@@ -16,7 +16,7 @@ vi.mock("../../src/lib/supabase.js", () => ({
     return { data: null, error: null };
   } },
 }));
-const load = async () => ({ db: await import("../../src/modules/db.jsx"), cs: await import("../../src/lib/companySettings.ts") });
+const load = async () => ({ db: await import("../src/modules/db.jsx"), cs: await import("../src/lib/companySettings.ts") });
 describe("company options: the server is the only source of truth", () => {
   beforeEach(() => { calls.length = 0; serverRev = 0; serverSettings = {}; refuse = ""; localStorage.clear(); vi.useFakeTimers(); });
   it("save waits for the server and sends only the changed business options", async () => {
