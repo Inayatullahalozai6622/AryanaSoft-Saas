@@ -238,3 +238,10 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - SQL suite 1094 PASS; `tests/test_lock_dates.sh`. Browser tests 47 PASS. Card screen par abhi click karke test nahi hua.
 - BAQI: lock sirf server commands par lagta hai (purane browser raaste, salary/advance nahi). Purana Day / Year close abhi mojood hai; naya poora hone par hatega.
 ## Agla: Step 12c — Correct (reverse + nayi entry) aur purane browser raaste band.
+
+## Step 12c — Purane browser raaste band (2026-12-30) ✅ (live laga)
+- Migration 0046 (live: `no_browser_documents_0046`): bill, sale/purchase return, customer/supplier payment ab sirf server command se banta hai (journal ke sath). Owner bhi browser se nahi bana sakta.
+- Lagane se pehle live check: purane tareeqe ka koi record nahi tha.
+- SQL suite 1102 PASS. Purane browser-rule tests `tests/old_path_open.sh` se sirf apne chalne tak raasta kholte hain.
+- BAQI: purane records ko browser se badalna (legacy edit), salary/advance, bank balance.
+## Agla: Step 12d — "Correct" button aur badlao ki history.
