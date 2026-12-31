@@ -263,3 +263,10 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 
 ## Step 13 — TypeScript check (2026-12-30) ✅
 - `tsconfig.json`, `npm run typecheck`, build = `tsc -p . && vite build`. Sirf type annotations; screens ka behaviour nahi badla. Plan: `docs/ROADMAP.md`.
+
+## Step 2a — Staff salary / advance server par (2026-12-31) ✅ (live laga; screen test baqi)
+- Migration 0049 (live: `staff_pay_0049`): `staff_pay_create` / `staff_pay_cancel` (sirf Owner). Journal: advance = Dr Staff Advances; salary = Dr Salaries, Cr Staff Advances (wapsi), Cr Cash/Bank.
+- Server rokta hai: ek mahine ki double salary, baqi advance se zyada wapsi, paisa kam, lock date, double click.
+- `src/lib/staffPayApi.ts`; screens ki shakal wahi. SQL 1118 PASS, browser 47 PASS, build PASS.
+- Note: hazri (attendance) se salary ka hisab abhi browser karta hai. Screen ke purane reports advance ko expense dikhate hain, journal asset.
+## Agla: Step 2b — scrap aur stock audit journal ke sath.
