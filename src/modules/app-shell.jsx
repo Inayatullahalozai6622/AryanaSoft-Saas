@@ -714,7 +714,7 @@ function StaffAttendance({refresh}){
 function StaffAdvances({refresh}){
   const L=activeStaff(); const [emp,setEmp]=useState(""); const [amt,setAmt]=useState(""); const [method,setMethod]=useState("cash"); const [bankId,setBankId]=useState(""); const [note,setNote]=useState("");
   const [err,setErr]=useState(""); const [cancelFor,setCancelFor]=useState(null);
-  const give=()=>{ const e=advanceGive({empId:emp,amount:parseFloat(amt),method,bankId,note}); if(e){ setErr(e); return; } setErr(""); setAmt(""); setNote(""); playConfirmSound(); refresh(); };
+  const give=async()=>{ const e=await advanceGive({empId:emp,amount:parseFloat(amt),method,bankId,note}); if(e){ setErr(e); return; } setErr(""); setAmt(""); setNote(""); playConfirmSound(); refresh(); };
   const all=[...(DB.get("staff_advances")||[])].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
   return (<div data-pt="adv-tab">
     <div style={_hrCard}>
@@ -745,7 +745,7 @@ function StaffAdvances({refresh}){
 function SalaryPayModal({emp,ym,vals,onClose,onDone}){
   const [method,setMethod]=useState("cash"); const [bankId,setBankId]=useState(""); const [note,setNote]=useState(""); const [err,setErr]=useState("");
   const sc=salaryCalc(emp,ym); const net=r2(sc.gross+vals.bonus-vals.otherDed-vals.advRec);
-  const go=()=>{ const e=salaryPay({empId:emp.id,ym,bonus:vals.bonus,otherDed:vals.otherDed,advRec:vals.advRec,method,bankId,note}); if(e){ setErr(e); return; } playConfirmSound(); onDone(); };
+  const go=async()=>{ const e=await salaryPay({empId:emp.id,ym,bonus:vals.bonus,otherDed:vals.otherDed,advRec:vals.advRec,method,bankId,note}); if(e){ setErr(e); return; } playConfirmSound(); onDone(); };
   return (<Modal title={`Pay salary: ${emp.name}`} onClose={onClose} width={460}>
     <div data-pt="sal-modal">
       <div style={{fontSize:13,color:"var(--as-text)",lineHeight:1.9,marginBottom:10}}>

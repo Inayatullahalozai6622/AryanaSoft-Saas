@@ -1,11 +1,12 @@
 // AryanaSoft: module "permissions" (auto-split from the original single file; code unchanged)
 
+import { cancelStaffPay, giveAdvance, paySalary } from "../lib/staffPayApi.ts";
 import { authHash, normUser, passwordIssue, randHex } from "./auth-crypto.jsx";
 import { r2 } from "./bill-common.jsx";
 import { cancelDayMsg } from "./customer-payment.jsx";
-import { bankEntry, cashbookEntry, genId, todayS } from "./dates-entries.jsx";
-import { DB, DB_KEY, __set__dbCache, _dbCache, byStamp, dbLoad, dbSave, reverseCashBankByRefs } from "./db.jsx";
-import { expCheck, expOpts, nextExpNo } from "./expenses.jsx";
+import { genId, todayS } from "./dates-entries.jsx";
+import { DB, DB_KEY, __set__dbCache, _dbCache, byStamp, dbLoad, dbSave } from "./db.jsx";
+import { expCheck, expOpts } from "./expenses.jsx";
 import { fmtAmt } from "./format-utils.jsx";
 import { authMatches, makeAuth, ownerPassCheck, ownerPassIsSet } from "./locks.jsx";
 import { toastShow } from "./toast.jsx";
@@ -294,62 +295,28 @@ export const advOutstanding=id=>r2(advList(id).reduce((s,a)=>s+a.amount,0)-salLi
 
 export function staffNextNo(key,pre){ let mx=0; (DB.get(key)||[]).forEach(r=>{ const m=/(\d+)$/.exec(String(r.no||"")); if(m&&String(r.no).startsWith(pre)) mx=Math.max(mx,parseInt(m[1],10)); }); return pre+String(mx+1).padStart(4,"0"); }
 
-function staffExpenseMake({title,amount,method,bankId,vendor,refText,note}){
-  const id=genId(); const ref=`expense-${id}`; const banks=DB.get("banks")||[]; const today=todayS();
-  const rec={id,title,note:note||"",method,bankId:method==="bank"?bankId:null,bankName:method==="bank"?(banks.find(b=>b.id===bankId)||{}).name||"":null,
-    amount,date:today,createdAt:new Date().toISOString(),no:nextExpNo("expense"),vendor:vendor||"",refText:refText||"",staffRef:true};
-  DB.set("expenses",[...(DB.get("expenses")||[]),rec]);
-  if(method==="cash") cashbookEntry({type:"out",amount,ref,date:today,transaction:"Expense",detail:title+" — "+vendor,note:note||""});
-  else bankEntry({bankId,type:"out",amount,ref,date:today,transaction:"Expense",detail:title+" — "+vendor,note:note||""});
-  return id;
-}
-
-function staffExpenseUndo(expId,reason){
-  const rec=(DB.get("expenses")||[]).find(x=>x.id===expId); if(!rec) return;
-  reverseCashBankByRefs([`expense-${expId}`]);
-  DB.set("expenses",(DB.get("expenses")||[]).filter(x=>x.id!==expId));
-  DB.set("cancelled_expenses",[...(DB.get("cancelled_expenses")||[]),{...rec,cancelled:true,cancelReason:reason,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]);
-}
-
 function staffFundsMsg(method,bankId,amt){
   const po=expOpts(); if(po.funds!=="block") return "";
   const chk=expCheck({kind:"expense",method,bankId,amt,title:"",vendor:"",po,editId:null}); return chk.funds||"";
 }
 
-const STAFF_TX_KEYS=["expenses","cancelled_expenses","cashbook","bank_transactions","banks","staff_advances","staff_salaries"];
-
-function staffTx(fn,failMsg){
-  const snap=Object.fromEntries(STAFF_TX_KEYS.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
-  try{ return fn(); }catch(e){ console.error("[staffTx]",e); STAFF_TX_KEYS.forEach(k=>DB.set(k,JSON.parse(snap[k]))); return failMsg; }
-}
-
-export function advanceGive({empId,amount,method,bankId,note}){
+export async function advanceGive({empId,amount,method,bankId,note}){
   const emp=staffList().find(x=>x.id===empId); const amt=r2(amount);
   if(!emp) return "Select an employee."; if(!(amt>0)) return "Enter a valid amount.";
   if(method==="bank"&&!bankId) return "Please select a bank.";
   const fm=staffFundsMsg(method,bankId,amt); if(fm) return fm;
-  return staffTx(()=>{
-    const no=staffNextNo("staff_advances","ADV-");
-    const expenseId=staffExpenseMake({title:"Salary Advance",amount:amt,method,bankId,vendor:emp.name,refText:no,note});
-    const banks=DB.get("banks")||[];
-    DB.set("staff_advances",[...(DB.get("staff_advances")||[]),{id:genId(),no,empId,empName:emp.name,amount:amt,method,bankId:method==="bank"?bankId:null,bankName:method==="bank"?(banks.find(b=>b.id===bankId)||{}).name||"":"",note:(note||"").trim(),date:todayS(),createdAt:new Date().toISOString(),expenseId}]);
-    return "";
-  },"The advance could not be saved, nothing was changed.");
+  return giveAdvance({empId,empName:emp.name,amount:amt,method,bankId,note});
 }
 
-export function advanceCancel(id,reason){
+export async function advanceCancel(id,reason){
   const rs=String(reason||"").trim(); if(rs.length<3) return "Please write the reason for cancelling this entry.";
   const a=(DB.get("staff_advances")||[]).find(x=>x.id===id); if(!a||a.cancelled) return "Entry not found.";
   const dm=cancelDayMsg(a.date); if(dm) return dm;
   if(advOutstanding(a.empId)-a.amount<-0.004) return "Part of this advance was already recovered from a salary. Cancel that salary first.";
-  return staffTx(()=>{
-    staffExpenseUndo(a.expenseId,rs);
-    DB.set("staff_advances",(DB.get("staff_advances")||[]).map(x=>x.id===id?{...x,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}:x));
-    return "";
-  },"The entry could not be cancelled, nothing was changed.");
+  return cancelStaffPay(id,rs);
 }
 
-export function salaryPay({empId,ym,bonus,otherDed,advRec,method,bankId,note}){
+export async function salaryPay({empId,ym,bonus,otherDed,advRec,method,bankId,note}){
   const emp=staffList().find(x=>x.id===empId); if(!emp) return "Select an employee.";
   if(ym>todayS().slice(0,7)) return "A future month cannot be paid yet.";
   if(!(Number(emp.salary)>0)) return "Set this employee's salary in the profile first.";
@@ -360,25 +327,15 @@ export function salaryPay({empId,ym,bonus,otherDed,advRec,method,bankId,note}){
   const net=r2(sc.gross+b-od-ar); if(net<-0.004) return "The deductions are more than the salary. Reduce the advance or deduction.";
   if(method==="bank"&&!bankId&&net>0) return "Please select a bank.";
   if(net>0){ const fm=staffFundsMsg(method,bankId,net); if(fm) return fm; }
-  return staffTx(()=>{
-    const no=staffNextNo("staff_salaries","SAL-"); let expenseId=null; const banks=DB.get("banks")||[];
-    if(net>0) expenseId=staffExpenseMake({title:"Salary",amount:net,method,bankId,vendor:emp.name,refText:`${no} (${ym})`,note});
-    DB.set("staff_salaries",[...(DB.get("staff_salaries")||[]),{id:genId(),no,empId,empName:emp.name,ym,salaryType:emp.salaryType||"monthly",baseSalary:Number(emp.salary)||0,
-      counts:{P:sc.c.P,A:sc.c.A,L:sc.c.L,H:sc.c.H,U:sc.c.U},gross:sc.gross,bonus:b,otherDed:od,advRec:ar,net,method,bankId:method==="bank"?bankId:null,
-      bankName:method==="bank"?(banks.find(x=>x.id===bankId)||{}).name||"":"",note:(note||"").trim(),expenseId,date:todayS(),createdAt:new Date().toISOString()}]);
-    return "";
-  },"The salary could not be saved, nothing was changed.");
+  return paySalary({empId,empName:emp.name,ym,gross:sc.gross,bonus:b,otherDed:od,advRec:ar,method,bankId,note,
+    detail:{salaryType:emp.salaryType||"monthly",baseSalary:Number(emp.salary)||0,counts:{P:sc.c.P,A:sc.c.A,L:sc.c.L,H:sc.c.H,U:sc.c.U}}});
 }
 
-export function salaryCancel(id,reason){
+export async function salaryCancel(id,reason){
   const rs=String(reason||"").trim(); if(rs.length<3) return "Please write the reason for cancelling this entry.";
   const s=(DB.get("staff_salaries")||[]).find(x=>x.id===id); if(!s||s.cancelled) return "Entry not found.";
   const dm=cancelDayMsg(s.date); if(dm) return dm;
-  return staffTx(()=>{
-    if(s.expenseId) staffExpenseUndo(s.expenseId,rs);
-    DB.set("staff_salaries",(DB.get("staff_salaries")||[]).map(x=>x.id===id?{...x,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}:x));
-    return "";
-  },"The entry could not be cancelled, nothing was changed.");
+  return cancelStaffPay(id,rs);
 }
 
 export function attSet(empId,date,status){
