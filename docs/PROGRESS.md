@@ -270,3 +270,9 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - `src/lib/staffPayApi.ts`; screens ki shakal wahi. SQL 1118 PASS, browser 47 PASS, build PASS.
 - Note: hazri (attendance) se salary ka hisab abhi browser karta hai. Screen ke purane reports advance ko expense dikhate hain, journal asset.
 ## Agla: Step 2b — scrap aur stock audit journal ke sath.
+
+## Step 2b — Stock audit / count / scrap server par (2026-12-31) ✅ (live laga; screen test baqi)
+- Migration 0050 (live: `stock_adjust_0050`): `stock_adjust`, `stock_count_post`, `damaged_scrap`, `damaged_scrap_cancel`. Journal ki raqam server ke costing engine se (stock value pehle/baad): kami = Dr Stock Loss, izafa = Cr Stock Loss. "Damaged" mein daalne se value nahi badalti.
+- Browser ab audit movement, scrap ya posted count nahi bana / badal sakta. `src/lib/stockApi.ts`.
+- SQL 1141 PASS, browser 47 PASS, build PASS.
+## Agla: Step 3 — baqi security (bank balance / purani cash entries, PIN wali Edit/Cancel).
