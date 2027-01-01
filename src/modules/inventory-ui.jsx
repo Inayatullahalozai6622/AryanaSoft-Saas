@@ -1,5 +1,6 @@
 // AryanaSoft: module "inventory-ui" (auto-split from the original single file; code unchanged)
 
+import { adjustStock, cancelScrap, postCount, scrapDamaged } from "../lib/stockApi.ts";
 import { ChevronDown } from "lucide-react";
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { BillDetailPage } from "./customer-soa.jsx";
@@ -1117,37 +1118,11 @@ function countDiffRows(count){
 }
 
 
-function postStockCount(countId){
-  const counts=DB.get("stock_counts")||[]; const cnt=counts.find(c=>c.id===countId);
+async function postStockCount(countId){
+  const cnt=(DB.get("stock_counts")||[]).find(c=>c.id===countId);
   if(!cnt) return {ok:false,error:"Count not found."};
-  if(cnt.status==="posted") return {ok:false,error:"This count is already posted."};
-  const {rows}=countDiffRows(cnt); const diffs=rows.filter(r=>Math.abs(r.variance)>1e-9);
-  const at=new Date().toISOString(); const plans={};
-  // every removal is checked against the FIFO lots first, so nothing is written unless all of it can be posted
-  for(const r of diffs){
-    if(r.variance<0){
-      const p=fifoPlan({itemId:r.itemId,qty:-r.variance,cutoff:at,oldAlloc:[]});
-      if(!p.ok) return {ok:false,error:`${r.name}: only ${p.available} available in stock lots, cannot remove ${-r.variance}. Nothing was posted.`};
-      plans[r.itemId]=p;
-    }
-  }
-  const bak={mv:JSON.parse(JSON.stringify(DB.get("stock_movements")||[])),inv:JSON.parse(JSON.stringify(DB.get("inventory")||[]))};
-  try{
-    dbBatch(()=>diffs.forEach(r=>{
-      const extra=r.variance<0?{lots:plans[r.itemId].lots,reasonType:"Count Correction"}:{lotCost:r.cost,reasonType:"Count Correction"};
-      stockMovement({itemId:r.itemId,type:r.variance<0?"out":"in",qty:Math.abs(r.variance),source:"audit",sourceId:cnt.id,sourceNo:cnt.no,
-        note:`Audit: Count Correction — ${cnt.no}`,date:todayS(),createdAt:at,extra});
-      recomputeItemCost(r.itemId);
-    }));
-  }catch(e){
-    DB.set("stock_movements",bak.mv); DB.set("inventory",bak.inv);
-    diffs.forEach(r=>{ try{ recomputeItemCost(r.itemId); }catch(e2){} });
-    return {ok:false,error:"Posting failed and was rolled back. Nothing was changed."};
-  }
-  const lines=(cnt.lines||[]).map(l=>{ const r=rows.find(x=>x.itemId===l.itemId); return r?{itemId:l.itemId,name:r.name,code:r.code,unit:r.unit,counted:r.counted,system:r.system,variance:r.variance,cost:r.cost}:{...l,counted:countNorm(l)}; });
-  Object.assign(cnt,{status:"posted",postedAt:at,postedDate:todayS(),lines,adjustments:diffs.length});
-  DB.set("stock_counts",counts);
-  return {ok:true,adjusted:diffs.length};
+  const error=await postCount({...cnt,lines:(cnt.lines||[]).map(l=>({...l,counted:countNorm(l)}))});
+  return error?{ok:false,error}:{ok:true};
 }
 
 
@@ -1299,9 +1274,9 @@ function CountSheet({count,cur,onBack,onChanged}){
   const diff=review?countDiffRows({lines}):null;
   const diffs=diff?diff.rows.filter(r=>Math.abs(r.variance)>1e-9):[];
   const gainV=diffs.reduce((t,r)=>t+(r.value>0?r.value:0),0), lossV=diffs.reduce((t,r)=>t+(r.value<0?-r.value:0),0);
-  const doPost=()=>{
+  const doPost=async()=>{
     persist(lines);
-    const r=postStockCount(cnt.id);
+    const r=await postStockCount(cnt.id);
     if(!r.ok){ setErr(r.error); return; }
     const fresh=(DB.get("stock_counts")||[]).find(c=>c.id===cnt.id);
     setCnt(fresh); setLines(fresh.lines); setReview(false); setErr(""); onChanged();
@@ -1422,29 +1397,15 @@ function AuditModal({ item, cur, onClose, onSaved }) {
   const [reasonType,setReasonType] = useState("Damaged");
   const [err,     setErr]     = useState("");
 
-  const save = () => {
+  const save = async () => {
     const q = parseFloat(qty);
     if (!q || q <= 0) { setErr("Enter a valid quantity"); return; }
     if (!reason.trim()) { setErr("Please add a short note for this audit"); return; }
     if (adjType === "out" && q > (item.stock || 0)) {
       setErr(`Cannot remove more than current stock (${item.stock||0})`); return;
     }
-    const auditAt = new Date().toISOString();
-    let extra;
-    if (adjType === "out") {
-      const p = fifoPlan({ itemId:item.id, qty:q, cutoff:auditAt, oldAlloc:[] });
-      if (!p.ok) { setErr(`Only ${p.available} available in stock lots.`); return; }
-      extra = { lots:p.lots, reasonType, ...(reasonType==="Damaged"?{toDamaged:true}:{}) };
-    } else {
-      extra = { lotCost: (DB.get("inventory")||[]).find(i=>i.id===item.id)?.cp || 0, reasonType };
-    }
-    stockMovement({
-      itemId: item.id, type: adjType, qty: q,
-      source: "audit",
-      note: `Audit: ${reasonType} — ${reason.trim()}`,
-      date: todayS(), createdAt: auditAt, extra,
-    });
-    recomputeItemCost(item.id);
+    const error = await adjustStock({ itemId:item.id, type:adjType, qty:q, reasonType, note:reason.trim() });
+    if (error) { setErr(error); return; }
     onSaved(); onClose();
   };
 
@@ -1730,20 +1691,19 @@ function DamagedStock({ items, cur, onChanged, navigate }) {
     setNavPreset({tab:"new",prBill:r.lot.srcNo,prItem:r.item.id,prDmg:r.lot.dmgHeld});
     navigate("purchase_return","supplier");
   };
-  const doScrap = () => {
+  const doScrap = async () => {
     const q=parseFloat(qty)||0, lot=scrap.lot;
     if(q<=0){ setErr("Enter a quantity."); return; }
     if(q>lot.dmgHeld+1e-9){ setErr(`Only ${lot.dmgHeld} damaged in this lot.`); return; }
-    const list=DB.get("damaged_scraps")||[];
-    list.push({id:genId(),itemId:scrap.item.id,qty:q,lots:[{lotId:lot.id,qty:q}],note:note.trim(),date:todayS(),createdAt:new Date().toISOString()});
-    DB.set("damaged_scraps",list);
-    recomputeItemCost(scrap.item.id);
+    const error=await scrapDamaged({itemId:scrap.item.id,lotId:lot.id,qty:q,note:note.trim()});
+    if(error){ setErr(error); return; }
     playConfirmSound();
     setScrap(null); setQty(""); setNote(""); setErr(""); onChanged();
   };
-  const delScrap = e => {
-    DB.set("damaged_scraps",(DB.get("damaged_scraps")||[]).filter(x=>x.id!==e.id));
-    recomputeItemCost(ledItem); setTick(t=>t+1); onChanged();
+  const delScrap = async e => {
+    const error=await cancelScrap(e.id);
+    if(error){ setErr(error); return; }
+    setTick(t=>t+1); onChanged();
   };
   const dmgItems = DB.get("inventory").filter(i=>(i.dmgStock||0)>0 || damagedLedger(i.id).length>0);
   const sel = ledItem || dmgItems[0]?.id || "";
@@ -1763,6 +1723,7 @@ function DamagedStock({ items, cur, onChanged, navigate }) {
             {dmgItems.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}
           </select>)}
       </div>
+      {!scrap&&err&&<Msg text={err} k={errTick} type="error" onClear={()=>setErr("")}/>}
       {tab==="stock"&&(rows.length===0 ? <Empty icon="📦" msg="No damaged stock."/> : (
         <div style={{background:"#fff",border:`1px solid ${C.slate[200]}`,borderRadius:8,overflowX:"auto"}}>
           <table style={{width:"100%",borderCollapse:"collapse"}}>
