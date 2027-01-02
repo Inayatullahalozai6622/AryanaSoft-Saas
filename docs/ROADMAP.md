@@ -6,7 +6,7 @@ Usool: Version 1 ki list band hai. Naya idea aaye to "Version 2" mein likha jaye
 1. [x] TypeScript error check (`npm run build` ke sath).
 2. [x] Jo paisa / stock journal mein nahi jata tha: staff salary / advance, scrap, stock audit.
 3. [x] Baqi security: bank balance aur cash entries browser se band; staff ki PIN wali Edit / Cancel server par.
-4. [ ] Reports journal se milana: Trial Balance, P&L, Balance Sheet; saal ki closing (Retained Earnings).
+4. [x] Reports journal se: Trial Balance, P&L, Balance Sheet; saal ki closing (Retained Earnings).
 5. [ ] Backup + restore test, staging Supabase.
 6. [ ] Poori screen testing (checklist), phir 1-3 companies ka pilot.
 

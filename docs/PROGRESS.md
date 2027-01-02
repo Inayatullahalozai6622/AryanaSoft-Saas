@@ -289,3 +289,9 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Rakha: costing engine (screens usse figures dikhati hain), `db.jsx` (screens ka data).
 - SQL 1155 PASS, browser 47 PASS, build PASS. Screen test baqi.
 ## Agla: Step 4 — reports journal se + saal ki closing.
+
+## Step 4 — Journal se reports + saal ki closing (2027-01-02) ✅ (live laga; screen test baqi)
+- Migration 0052 (live: `reports_year_close_0052`): `acc_report` (Trial Balance / P&L / Balance Sheet), `year_close` / `year_reopen` (sirf Owner, munafa Retained Earnings mein, books lock).
+- Financial screen ke upar "Books from the journal" panel (`src/modules/books.tsx`). Purane reports waise hi.
+- SQL 1170 PASS, browser 47 PASS, build PASS.
+## Agla: Step 5 — backup + restore test, staging Supabase.
