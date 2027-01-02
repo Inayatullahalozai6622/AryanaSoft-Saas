@@ -16,6 +16,8 @@ val(){ as $O "select $1 from (select acc_report('$CO','2025-01-01','2025-12-31')
 has "cashier can not see the accounts" "$(as $C "select acc_report('$CO','2025-01-01','2025-12-31')")" NOT_ALLOWED
 eq "trial balance: debits equal credits" "$(val "(select sum((a->>'debit')::numeric)-sum((a->>'credit')::numeric) from jsonb_array_elements(r->'accounts') a)")" 0.00
 eq "sales activity" "$(val "(select a->>'activity' from jsonb_array_elements(r->'accounts') a where a->>'code'='4000')")" -1000.00
+$Q -c "update memberships set perms='{\"profit_loss.view\":true}' where company_id='$CO' and user_id='$C'" >/dev/null
+has "the Profit & Loss permission opens the reports" "$(as $C "select acc_report('$CO','2025-01-01','2025-12-31')")" accounts
 has "cashier can not close" "$(as $C "select year_close('$CO','2025-12-31')")" NOT_ALLOWED
 has "a year that has not ended" "$(as $O "select year_close('$CO','2099-12-31')")" "not ended"
 $Q -c "set request.jwt.claim.sub='$O'; select lock_set('$CO','all','2025-12-31')" >/dev/null
