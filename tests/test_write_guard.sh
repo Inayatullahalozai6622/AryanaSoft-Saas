@@ -16,7 +16,7 @@ for c in investments withdrawals assets expense_categories; do no "owner can not
 no "a filled whole-list save is refused too" "$(put $O investments __blob__ '[{"amount":5}]')"
 no "browser can not fake a server entry" "$(put $O expenses y1 '{"id":"y1","serverRef":true}')"
 ok "owner salary path: expense" "$(put $O expenses s1 '{"id":"s1","amount":5}')"
-ok "owner salary path: cash row" "$(put $O cashbook s2 '{"id":"s2","amount":5,"type":"out"}')"
+no "0051: the owner can not add a cash row either" "$(put $O cashbook s2 '{"id":"s2","amount":5,"type":"out"}')"
 no "cashier can not rewrite a record into investments" "$(put $CASH investments s1 "$R")"
 ok "storekeeper (PIN level) stock adjust still saves" "$(put $STORE stock_movements m1 '{"id":"m1","itemId":"none","type":"in","qty":1}')"
 for p in "$CASH sale add yes" "$CASH sale edit pin" "$CASH investment edit no" "$MAN purchase add yes" "$STORE sale add no"; do set -- $p

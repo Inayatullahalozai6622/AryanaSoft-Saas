@@ -51,15 +51,15 @@ bank '{"name":"Has Balance"}' >/dev/null; HB=$(idof "Has Balance")
 $Q -c "update cloud_docs set data = data || '{\"balance\": 25}' where company_id='$CO' and coll='banks' and id='$HB'" >/dev/null
 has "a bank with a balance can not be deleted" "$(call "bank_delete('$CO','$HB')")" "has a balance"
 
-# the browser may save the balance only
+# 0051: the balance is changed by server commands only
 REV=$(val "select rev from cloud_docs where company_id='$CO' and coll='banks' and id='$H'")
 R=$(commit "[{\"coll\":\"banks\",\"id\":\"$H\",\"op\":\"put\",\"base\":$REV,\"data\":{\"id\":\"$H\",\"name\":\"HBL Main\",\"number\":\"0123\",\"accType\":\"Savings\",\"balance\":5500,\"status\":\"active\",\"createdAt\":\"$(doc banks $H createdAt)\"}}]")
-[[ "$R" != *ERROR* ]] && pass "a money entry can still update the running balance from the browser" || fail "balance save: $R"
-is "...and the balance changed" "$(doc banks $H balance)" "5500"
+has "the browser can not change a bank balance" "$R" "LOCKED"
+is "...the balance stayed" "$(doc banks $H balance)" "5000.00"
 R=$(commit "[{\"coll\":\"banks\",\"id\":\"$H\",\"op\":\"put\",\"base\":null,\"data\":{\"id\":\"$H\",\"name\":\"Renamed\",\"number\":\"0123\",\"accType\":\"Savings\",\"balance\":5500,\"status\":\"active\",\"createdAt\":\"x\"}}]"); has "the browser can not change a bank's details" "$R" "LOCKED"
 R=$(commit "[{\"coll\":\"banks\",\"id\":\"brandnew\",\"op\":\"put\",\"base\":null,\"data\":{\"id\":\"brandnew\",\"name\":\"Hack\",\"balance\":0}}]"); has "the browser can not add a bank" "$R" "LOCKED"
 R=$(commit "[{\"coll\":\"banks\",\"id\":\"$H\",\"op\":\"del\",\"base\":1}]"); has "the browser can not delete a bank" "$R" "LOCKED"
-R=$(commit "[{\"coll\":\"banks\",\"id\":\"$H\",\"op\":\"put\",\"base\":null,\"data\":{\"id\":\"$H\",\"name\":\"HBL Main\",\"number\":\"0123\",\"accType\":\"Savings\",\"balance\":\"lots\",\"status\":\"active\",\"createdAt\":\"$(doc banks $H createdAt)\"}}]"); has "a balance that is not a number is refused" "$R" "must be a number"
+R=$(commit "[{\"coll\":\"banks\",\"id\":\"$H\",\"op\":\"put\",\"base\":null,\"data\":{\"id\":\"$H\",\"name\":\"HBL Main\",\"number\":\"0123\",\"accType\":\"Savings\",\"balance\":\"lots\",\"status\":\"active\",\"createdAt\":\"$(doc banks $H createdAt)\"}}]"); has "a balance that is not a number is refused" "$R" "LOCKED"
 
 # fix balances
 R=$(call "bank_fix_balances('$CO')")

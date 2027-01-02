@@ -111,7 +111,7 @@ is "...position follows" "$(bal $OID null net)" "700.00"
 is "...the old entry is reversed, not erased (3 entries in all)" "$(val "select count(*) from journal_entries where source_id='$OID'")" "3"
 R=$(PS '{"id":"'$OID'","openingBalance":0}'); has "the opening balance can go back to zero" "$R" '"openingBalance": 0.00'
 is "...position 0" "$(bal $OID null net)" "0.00"
-$Q -c "insert into accounting_locks values ('$CO','2026-12-31')" >/dev/null
+$Q -c "insert into accounting_locks values ('$CO',company_today('$CO'))" >/dev/null
 has "an opening balance inside locked books is refused" "$(PS '{"type":"customer","name":"Locked One","openingBalance":10}')" "LOCKED"
 is "...and the party was not created either (all or nothing)" "$(val "select count(*) from partners where name='Locked One'")" "0"
 $Q -c "delete from accounting_locks" >/dev/null
