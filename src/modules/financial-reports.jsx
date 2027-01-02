@@ -1,5 +1,6 @@
 // AryanaSoft: module "financial-reports" (auto-split from the original single file; code unchanged)
 
+import { BooksPanel } from "./books.tsx";
 import { ChequesModule } from "./server-payment.jsx";
 import { Component, useState } from "react";
 import { ShiftsModule, StaffModule } from "./app-shell.jsx";
@@ -1256,7 +1257,7 @@ export function renderModule(key, nav) {
     case "quotation":      return <QuotationModule navigate={nav}/>;
     case "daily_act":      return <DailyActivitiesModule/>;
     case "pl_report":      return <ProfitLossModule/>;
-    case "financial":      return <FinancialModule/>;
+    case "financial":      return <><BooksPanel/><FinancialModule/></>;
     case "staff":          return <StaffModule/>;
     case "audit_log":      return <AuditLogModule/>;
     case "health":         return <HealthCheckModule/>;
