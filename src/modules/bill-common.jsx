@@ -1,5 +1,6 @@
 // AryanaSoft: module "bill-common" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { cancelPurchase, usePurchaseVersion } from "../lib/purchaseApi.ts";
 import { cancelSale, useSaleVersion } from "../lib/saleApi.ts";
 import { afterSave } from "../lib/sync.ts";
@@ -8,7 +9,7 @@ import { Printer } from "lucide-react";
 import { useState } from "react";
 import { cancelDayMsg } from "./customer-payment.jsx";
 import { soaDateAllowed } from "./dates-entries.jsx";
-import { DB, byStamp, cancelBillCore } from "./db.jsx";
+import { DB, byStamp } from "./db.jsx";
 import { fmtAmt } from "./format-utils.jsx";
 import { FIFO_CONFLICTS, costLockMsg, fifoConflictMsg, fifoEnsureAllocations, fifoLotUsage, recomputeItemCost } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
@@ -16,54 +17,6 @@ import { billOpts, heldBillRemove, heldBillsList } from "./print-options.jsx";
 import { playConfirmSound } from "./sounds-discounts.jsx";
 import { Btn, Modal } from "./ui-kit.jsx";
 
-// ── CANCEL BILL + EDIT HISTORY ──
-// A cancelled bill is moved out of "bills" into "cancelled_bills" (with its reason), and everything it touched is reversed
-// (stock, cash, bank). Because it leaves "bills", SOA, P&L, Financial and Reports automatically stop counting it.
-export function cancelBillCore0(billId,reason){
-  const rs=String(reason||"").trim();
-  if(rs.length<3) return "Please write the reason for cancelling this bill.";
-  const all=DB.get("bills")||[]; const bill=all.find(b=>b.id===billId);
-  if(!bill) return "Bill not found.";
-  if(bill.serverSale||bill.serverPurchase) return "This bill can only be cancelled from the Bills Record.";
-  { const dm=cancelDayMsg(bill.date); if(dm) return dm; }
-  const isSale=bill.type==="sale";
-  const lm=costLockMsg(bill.date); if(lm) return lm;
-  if((DB.get(isSale?"sale_returns":"purchase_returns")||[]).some(r=>r.billId===bill.id)) return "This bill has a return against it, so it cannot be cancelled.";
-  const ids=[...new Set((bill.items||[]).map(i=>i.itemId))];
-  if(!isSale){
-    ids.forEach(id=>fifoEnsureAllocations(id));
-    for(const it of (bill.items||[])){
-      const used=fifoLotUsage(it.itemId,"P|"+bill.id);
-      if(used>1e-9) return `"${it.name}" — ${used} pcs from this purchase are already sold or returned, so this bill cannot be cancelled.`;
-    }
-  }
-  const keys=["bills","stock_movements","cashbook","bank_transactions","banks","inventory","cancelled_bills","quotations"];
-  const snap=Object.fromEntries(keys.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
-  try{
-    const refs=isSale?[`sale-${bill.id}`,`edit-${bill.id}`,`ret-${bill.id}`,`ret-edit-${bill.id}`]:[`purchase-${bill.id}`,`edit-${bill.id}`];
-    DB.set("stock_movements",(DB.get("stock_movements")||[]).filter(m=>m.sourceId!==bill.id));
-    DB.set("cashbook",(DB.get("cashbook")||[]).filter(e=>!refs.includes(e.ref)));
-    const tx=DB.get("bank_transactions")||[];
-    const banks=DB.get("banks")||[];
-    tx.filter(e=>refs.includes(e.ref)).forEach(e=>{ const bi=banks.findIndex(b=>b.id===e.bankId); if(bi!==-1) banks[bi].balance=(banks[bi].balance||0)+(e.type==="in"?-e.amount:e.amount); });
-    DB.set("bank_transactions",tx.filter(e=>!refs.includes(e.ref)));
-    DB.set("banks",banks);
-    DB.set("bills",all.filter(b=>b.id!==bill.id));
-    DB.set("cancelled_bills",[...(DB.get("cancelled_bills")||[]),{...bill,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]);
-    if(isSale){   // a quotation that was converted into this bill becomes open again, so it can be converted again
-      const qs=DB.get("quotations")||[]; const qi=qs.findIndex(q=>q.convertedBillId===bill.id);
-      if(qi!==-1){ qs[qi].status="open"; delete qs[qi].convertedBillId; DB.set("quotations",qs); }
-    }
-    ids.forEach(id=>recomputeItemCost(id));
-    { const cm=fifoConflictMsg(ids);
-      if(cm){ keys.forEach(k=>DB.set(k,JSON.parse(snap[k]))); ids.forEach(id=>{ delete FIFO_CONFLICTS[id]; recomputeItemCost(id); }); return "This bill cannot be cancelled. "+cm; } }
-    return "";
-  }catch(e){
-    console.error("[cancelBillCore]",e);
-    keys.forEach(k=>DB.set(k,JSON.parse(snap[k])));
-    return "The bill could not be cancelled, nothing was changed.";
-  }
-}
 
 // Plain-English list of what an edit changed (kept on the bill as editLog)
 function billDiffLines(a,b,cur){
@@ -107,7 +60,7 @@ export function CancelBillModal({bill,cur,onClose,onDone}){
       if(!r.ok){ setErr(r.error); return; }
       playConfirmSound(); onDone(); return;
     }
-    const e=cancelBillCore(bill.id,reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
+    setErr(OLD_ENTRY); };
   return (
     <Modal title={`Cancel ${isSale?"Sale":"Purchase"} Bill ${bill.no}`} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>

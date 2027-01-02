@@ -1,4 +1,5 @@
 import { addExpenseCategory, cancelAsset, cancelAssetSale, cancelExpense, createExpense, expenseVersion, removeExpenseCategory, updateExpense } from "../lib/moneyApi.ts";
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 // AryanaSoft: module "expenses" (auto-split from the original single file; code unchanged)
 
@@ -7,8 +8,8 @@ import { PayWarnBox, cancelDayMsg, payBlockMsg } from "./customer-payment.jsx";
 import { SOA_CARD } from "./customer-soa.jsx";
 import { daCsv } from "./daily-activities.jsx";
 import { DashCard, DashGuard, DashHBars, DashKpi, dashKpiGrid, presetTab, rangeFromFor } from "./dashboard.jsx";
-import { bankEntry, cashbookEntry, genId, todayS } from "./dates-entries.jsx";
-import { ByCells, ByColsBtn, ColsMenu, DB, byHeads, byStamp, cancelExpenseCore, dbTxn, hidePos, reverseCashBankByRefs, useByCols, useColSet } from "./db.jsx";
+import { genId, todayS } from "./dates-entries.jsx";
+import { ByCells, ByColsBtn, ColsMenu, DB, byHeads, byStamp, hidePos, useByCols, useColSet } from "./db.jsx";
 import { DateTimeCell, fmtAmt, fmtDateTime, wrapText } from "./format-utils.jsx";
 import { nextSort, sortRows } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
@@ -72,62 +73,8 @@ export function expLogAdd(old,neu){
   return Object.keys(ch).length?[...(old.editLog||[]),{at:new Date().toISOString(),changes:ch}]:(old.editLog||[]);
 }
 
-export function reverseCashBankByRefs0(refs){
-  DB.set("cashbook",(DB.get("cashbook")||[]).filter(e=>!refs.includes(e.ref)));
-  const tx=DB.get("bank_transactions")||[]; const banks=DB.get("banks")||[];
-  tx.filter(e=>refs.includes(e.ref)).forEach(e=>{
-    const bi=banks.findIndex(b=>b.id===e.bankId);
-    if(bi!==-1) banks[bi].balance=(banks[bi].balance||0)+(e.type==="in"?-e.amount:e.amount);
-  });
-  DB.set("bank_transactions",tx.filter(e=>!refs.includes(e.ref)));
-  DB.set("banks",banks);
-}
 
-// Cancel an expense or an asset: reverses cash/bank, keeps the record as Cancelled with a reason. Same day only.
-export function cancelExpenseCore0(kind,id,reason){
-  const rs=String(reason||"").trim();
-  if(rs.length<3) return "Please write the reason for cancelling this entry.";
-  const key=expKey(kind); const rec=(DB.get(key)||[]).find(x=>x.id===id);
-  if(!rec) return "Entry not found.";
-  if(rec.staffRef) return "This entry belongs to Staff (salary or advance). Cancel it from the Staff page.";
-  if(rec.sourceType) return "This entry was created automatically and cannot be cancelled here.";
-  if(kind==="asset" && rec.status==="sold") return "This asset is sold. Cancel the sale first.";
-  const dm=cancelDayMsg(rec.date); if(dm) return dm;
-  const keys=[key,expCancelKey(kind),"cashbook","bank_transactions","banks"];
-  const snap=Object.fromEntries(keys.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
-  try{
-    reverseCashBankByRefs([`${kind==="expense"?"expense":"asset"}-${id}`]);
-    DB.set(key,(DB.get(key)||[]).filter(x=>x.id!==id));
-    DB.set(expCancelKey(kind),[...(DB.get(expCancelKey(kind))||[]),{...rec,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]);
-    return "";
-  }catch(e){
-    console.error("[cancelExpenseCore]",e);
-    keys.forEach(k=>DB.set(k,JSON.parse(snap[k])));
-    return "The entry could not be cancelled, nothing was changed.";
-  }
-}
 
-// Undo an asset's Sale Out (same day only): the asset becomes Active again, the sale money entry is removed
-function cancelAssetSaleCore(id,reason){
-  const rs=String(reason||"").trim();
-  if(rs.length<3) return "Please write the reason for cancelling this sale.";
-  const all=DB.get("assets")||[]; const idx=all.findIndex(a=>a.id===id);
-  if(idx===-1) return "Asset not found.";
-  const a=all[idx]; if(a.status!=="sold"||!a.saleOut) return "This asset is not sold.";
-  const dm=cancelDayMsg(a.saleOut.date); if(dm) return dm;
-  const keys=["assets","cashbook","bank_transactions","banks"];
-  const snap=Object.fromEntries(keys.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
-  try{
-    reverseCashBankByRefs([`asset-saleout-${id}`]);
-    const so=a.saleOut; const na={...a,status:"active",saleLog:[...(a.saleLog||[]),{...so,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]}; delete na.saleOut;
-    all[idx]=na; DB.set("assets",all);
-    return "";
-  }catch(e){
-    console.error("[cancelAssetSaleCore]",e);
-    keys.forEach(k=>DB.set(k,JSON.parse(snap[k])));
-    return "The sale could not be cancelled, nothing was changed.";
-  }
-}
 
 export function CancelEntryModal({title,desc,confirmLabel,onClose,onSubmit,onDone}){
   const [reason,setReason]=useState(""); const [err,setErr]=useState("");
@@ -321,10 +268,10 @@ export function ExpAssetPanel({kind,cur,accent,onEdit,onSaleOut}){
       </div>
       {cancelFor&&<CancelEntryModal title={`Cancel ${isE?"Expense":"Asset"} ${cancelFor.no||""}`} confirmLabel={isE?"Cancel Expense":"Cancel Asset"}
         desc={<>This reverses the {cancelFor.method==="bank"?"bank":"cash"} entry of <b>{cur} {fmtAmt(cancelFor.amount)}</b>. The entry stays in the list as <b>Cancelled</b> with your reason. This cannot be undone.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>!cancelFor.serverRef?cancelExpenseCore(kind,cancelFor.id,rs):isE?cancelExpense(cancelFor.id,null,rs):cancelAsset(cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(t=>t+1);}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={rs=>!cancelFor.serverRef?OLD_ENTRY:isE?cancelExpense(cancelFor.id,null,rs):cancelAsset(cancelFor.id,rs)} onDone={()=>{setCancelFor(null);setTick(t=>t+1);}}/>}
       {cancelSale&&<CancelEntryModal title={`Cancel Sale of ${cancelSale.title}`} confirmLabel="Cancel Sale"
         desc={<>The sale money entry of <b>{cur} {fmtAmt(cancelSale.saleOut?.price)}</b> is reversed and the asset becomes <b>Active</b> again.</>}
-        onClose={()=>setCancelSale(null)} onSubmit={rs=>cancelSale.serverRef?cancelAssetSale(cancelSale.id,rs):cancelAssetSaleCore(cancelSale.id,rs)} onDone={()=>{setCancelSale(null);setTick(t=>t+1);}}/>}
+        onClose={()=>setCancelSale(null)} onSubmit={rs=>cancelSale.serverRef?cancelAssetSale(cancelSale.id,rs):OLD_ENTRY} onDone={()=>{setCancelSale(null);setTick(t=>t+1);}}/>}
       {viewR&&<ExpViewModal kind={kind} rec={viewR} cur={cur} onClose={()=>setViewR(null)}/>}
     </div>);
 }
@@ -533,7 +480,7 @@ function DailyExpensesTab({editReq,onEditDone}) {
 
       {cancelFor&&<CancelEntryModal title={`Cancel Expense ${cancelFor.no||""}`} confirmLabel="Cancel Expense"
         desc={<>This reverses the {cancelFor.method==="bank"?"bank":"cash"} entry of <b>{cur} {fmtAmt(cancelFor.amount)}</b>. The expense stays in the Expenses List as <b>Cancelled</b> with your reason.</>}
-        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelFor.serverRef?cancelExpense(cancelFor.id,null,rs):cancelExpenseCore("expense",cancelFor.id,rs)} onDone={()=>{setCancelFor(null);reload();}}/>}
+        onClose={()=>setCancelFor(null)} onSubmit={rs=>cancelFor.serverRef?cancelExpense(cancelFor.id,null,rs):OLD_ENTRY} onDone={()=>{setCancelFor(null);reload();}}/>}
 
       {/* List */}
       <div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}><ByColsBtn onClick={toggleBy}/></div>

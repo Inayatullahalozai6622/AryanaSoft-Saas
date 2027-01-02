@@ -3,8 +3,8 @@
 import { cancelAsset, changeAsset, createAsset, expenseVersion, sellAsset } from "../lib/moneyApi.ts";
 import { useEffect, useRef, useState } from "react";
 import { cancelDayMsg, payBlockMsg } from "./customer-payment.jsx";
-import { bankEntry, cashbookEntry, genId, todayS } from "./dates-entries.jsx";
-import { DB, dbTxn } from "./db.jsx";
+import { genId, todayS } from "./dates-entries.jsx";
+import { DB } from "./db.jsx";
 import { CancelEntryModal, ExpAssetPanel, expCheck, expExtraRow, expLogAdd, expOpts, nextExpNo } from "./expenses.jsx";
 import { DateTimeCell, fmtAmt, fmtDateTime, wrapText } from "./format-utils.jsx";
 import { C } from "./layout.jsx";

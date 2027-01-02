@@ -1,5 +1,6 @@
 // AryanaSoft: module "purchase-return" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { createPurchaseReturn, paidLines, returnAmount, updatePurchaseReturn, useReturnVersion } from "../lib/returnApi.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
@@ -7,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { qtyNum, r2 } from "./bill-common.jsx";
 import { navPreset, presetTab } from "./dashboard.jsx";
 import { SoaDate, genId, soaDateAllowed, soaDateErr, soaLogAdd, todayS } from "./dates-entries.jsx";
-import { DB, dbTxn } from "./db.jsx";
+import { DB } from "./db.jsx";
 import { fmtAmt, fmtDate } from "./format-utils.jsx";
 import { SUP_RETURN_REASONS, costTxBegin, costTxEnd, fifoNum, fifoState, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { C } from "./layout.jsx";
@@ -218,140 +219,7 @@ function PurchaseReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
     finally{ busyRef.current=false; }
   };
-  const handleFinalize=()=>{ if(bill.serverPurchase){ serverSave(); return; } try{ dbTxn(()=>handleFinalizeRaw()); }catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
-  const handleFinalizeRaw=()=>{
-    setErrMsg("");
-    if(!Object.values(returnQtys).some(q=>q>0)){setErrMsg("Enter the return quantity for at least one item.");return;}
-    if(bankNum>0&&!selBankId){setErrMsg("Please select a bank.");return;}
-    if(cashNum+bankNum>netRef){setErrMsg("Cash + Bank cannot exceed the Net Refundable amount.");return;}
-    if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
-    for(const it of billItems){
-      const q=returnQtys[it.itemId]||0; if(q<=0) continue;
-      const lot=fifoState(it.itemId).byId["P|"+bill.id];
-      const own=(prefillRet?.items||[]).find(x=>x.itemId===it.itemId);
-      const ownB=fifoNum(own?.dmgQty)-fifoNum(own?.dmgDirect), ownG=fifoNum(own?.returnQty)-ownB;
-      const dq=Math.min(q,dmgQtys[it.itemId]||0);
-      const take=Math.min(dq,(lot?.dmgHeld ?? 0)+ownB);       // damaged qty beyond the bucket is returned straight from good stock
-      const goodLeft=(lot?.remaining ?? 0)+ownG;
-      if(q-take>goodLeft+1e-9){ setErrMsg(`"${it.name}" — only ${goodLeft} left in this purchase's stock lot (the rest was already sold).`);return; }
-    }
-
-    { const se=soaDateErr(soaDate,"purchase",bill.supplierId,prefillRet?.date); if(se){setErrMsg(se);return;} }
-    const today=todayS();
-    const __tx=costTxBegin();
-    const retId  = prefillRet?prefillRet.id:genId();
-    const refNo  = prefillRet?prefillRet.refNo:nextRetNo("purchase");
-    const ref    = `purchase-return-${retId}`;
-    const origDate = prefillRet?.date || today; // preserve the return's original date — editing must not shift it
-    const origCreatedAt = prefillRet?.createdAt || new Date().toISOString(); // preserve original time too
-
-    const retItems=billItems.filter(it=>(returnQtys[it.itemId]||0)>0).map(it=>{
-      const q=returnQtys[it.itemId]||0, dq=Math.min(q,dmgQtys[it.itemId]||0);
-      const lot=fifoState(it.itemId).byId["P|"+bill.id];
-      const own=(prefillRet?.items||[]).find(x=>x.itemId===it.itemId);
-      const take=Math.min(dq,(lot?.dmgHeld ?? 0)+fifoNum(own?.dmgQty)-fifoNum(own?.dmgDirect));
-      return {itemId:it.itemId, name:it.name, rate:netRateOf(it),
-        returnQty:q, dmgQty:dq, dmgDirect:dq-take,
-        returnPrice:q*netRateOf(it)};
-    });
-
-    const retRecord={
-      id:retId, refNo, billId:bill.id, billNo:bill.no,
-      supplierId:bill.supplierId, supplierName:bill.supplierName,
-      items:retItems, subTotal, discRs:discRsNum, discPct:discPctNum,
-      totalDisc, netRefundable:netRef,
-      cashRefund:cashNum, bankRefund:bankNum,
-      bankId:bankNum>0?selBankId:null,
-      soaAdjust:soaAdj,
-      reason:reason, note:note.trim(),
-      date:origDate, createdAt:origCreatedAt,
-      ...(soaDateAllowed()?(soaDate?{soaDate}:{}):(prefillRet?.soaDate?{soaDate:prefillRet.soaDate}:{})),
-      ...(prefillRet&&prefillRet.createdBy?{createdBy:prefillRet.createdBy}:{}),
-      ...(prefillRet?{editLog:soaLogAdd(prefillRet,{soaDate:soaDateAllowed()?soaDate:(prefillRet.soaDate||"")})}:{}),
-      updatedAt:prefillRet?new Date().toISOString():undefined,
-    };
-
-    const rets=DB.get("purchase_returns")||[];
-    if(prefillRet){
-      const idx=rets.findIndex(r=>r.id===prefillRet.id);
-      if(idx!==-1) rets[idx]=retRecord; else rets.push(retRecord);
-    } else {
-      rets.push(retRecord);
-    }
-    DB.set("purchase_returns",rets);
-
-    // Sync the linked "Purchase Return Discount" P&L expense record (create/update/
-    // remove). A discount here means we return goods worth `subTotal` (at cost —
-    // already removed from Inventory Value below) but the supplier only credits us
-    // `netRefundable` (less) — the difference is a real loss with nowhere else to
-    // go, so it must hit P&L as a POSITIVE expense or the Financial Position's
-    // Total Assets and Owner's Equity silently drift apart by that amount.
-    discountEntrySync({sourceType:"pur_return_discount", sourceId:retId, title:"Purchase Return Deduction",
-      amount:(totalDisc>0?totalDisc:0), date:origDate, createdAt:origCreatedAt,
-      refNo, party:bill.supplierName||"Supplier", note:`Return of Bill #${bill.no}`});
-
-    // Stock: undo old OUT if editing, then re-apply OUT
-    if(prefillRet){
-      const allM=DB.get("stock_movements")||[];
-      const oldRetMoves=allM.filter(m=>m.sourceId===retId&&m.type==="out");
-      DB.set("stock_movements",allM.filter(m=>m.sourceId!==retId));
-      const invNow=DB.get("inventory")||[];
-      oldRetMoves.forEach(m=>{
-        const i=invNow.findIndex(x=>x.id===m.itemId);
-        if(i!==-1) invNow[i].stock=(invNow[i].stock||0)+m.qty; // undo OUT = add back
-      });
-      DB.set("inventory",invNow);
-    }
-    // Purchase Return → Stock OUT (returning goods to supplier)
-    retItems.forEach(it=>{
-      const gq=it.returnQty-(it.dmgQty-it.dmgDirect);   // the part taken from the damaged bucket does not touch sellable stock
-      if(gq<=0) return;
-      stockMovement({itemId:it.itemId,type:"out",qty:gq,
-        source:"purchase_return",sourceId:retId,sourceNo:refNo,
-        note:`Purchase Return #${refNo} — ${bill.supplierName}`,date:origDate,createdAt:origCreatedAt});
-    });
-    // Recompute cost fresh from full history — correct regardless of how many
-    // times this return has been edited, or what else has happened to the item.
-    { const ids=[...new Set(retItems.map(it=>it.itemId))]; ids.forEach(id=>recomputeItemCost(id));
-      const cm=costTxEnd(__tx,ids); if(cm){ busyRef.current=false; setErrMsg(cm); return; } }
-
-    // Cash/Bank IN — supplier refunds us (opposite of sale return)
-    const detail=`${bill.supplierName} — Return #${refNo} (Bill #${bill.no})`;
-    const allC=DB.get("cashbook")||[];
-    const allB=DB.get("bank_transactions")||[];
-    const keptC=allC.filter(e=>e.ref!==ref);
-    const keptB=allB.filter(e=>e.ref!==ref);
-    if(cashNum>0) keptC.push({id:genId(),type:"in",amount:cashNum,ref,date:origDate,
-      transaction:"Purchase Return — Cash Refund",detail,note:`Return #${refNo}`,createdAt:origCreatedAt});
-    if(bankNum>0&&selBankId) keptB.push({id:genId(),bankId:selBankId,type:"in",amount:bankNum,ref,date:origDate,
-      transaction:"Purchase Return — Bank Refund",detail,note:`Return #${refNo}`,createdAt:origCreatedAt});
-    DB.set("cashbook",keptC);
-    DB.set("bank_transactions",keptB);
-
-    // Bank balance: when editing, first undo what the old saved refund did, then apply the new one (otherwise an edit adds the refund twice)
-    {
-      const banksDB=DB.get("banks")||[];
-      allB.filter(e=>e.ref===ref).forEach(e=>{ const oi=banksDB.findIndex(b=>b.id===e.bankId); if(oi!==-1) banksDB[oi].balance=r2((banksDB[oi].balance||0)+(e.type==="in"?-(e.amount||0):(e.amount||0))); });
-      if(bankNum>0&&selBankId){
-        const i=banksDB.findIndex(b=>b.id===selBankId);
-        if(i!==-1) banksDB[i].balance=r2((banksDB[i].balance||0)+bankNum);
-      }
-      DB.set("banks",banksDB);
-    }
-
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },30000);
-    afterSave(()=>{
-      busyRef.current=false;
-      if(printA4) printReturn(retRecord,"purchase");
-      setInvoiceSearch("");
-      playConfirmSound();
-      setBill(null);
-      setReturnQtys({}); setDmgQtys({}); setReason(""); setNote("");
-      setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
-      if(prefillRet&&onSaved) onSaved();
-    });
-  };
+  const handleFinalize=()=>{ if(bill.serverPurchase){ serverSave(); return; } setErrMsg(OLD_ENTRY); };
 
   const ro =(x={})=>({height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 9px",
     fontSize:13,color:"var(--as-text-2)",background:C.slate[50],width:"100%",...x});

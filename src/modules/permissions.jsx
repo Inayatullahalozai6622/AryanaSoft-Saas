@@ -126,6 +126,9 @@ export function approvalCheck(code){
   return {ok:true,by};
 }
 
+/** the server has accepted the PIN: remember it for the same minutes in the screens */
+export function approvalGrant(){ _apFail=0; _apGrant=Date.now()+APPROVAL_MIN*60000; staffLog("approval","Approved by Owner",{approver:"Owner"}); }
+
 export function askApproval(reason){
   return new Promise(res=>{ if(!CUR_ID){ res(true); return; } try{ window.dispatchEvent(new CustomEvent("as-approval",{detail:{reason,done:res}})); }catch(e){ res(false); } });
 }

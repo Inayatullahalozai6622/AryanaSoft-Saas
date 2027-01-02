@@ -12,7 +12,7 @@ import { SoaDate, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entr
 import { DB, byStamp } from "./db.jsx";
 import { savePartner, legacyFromPartner } from "../lib/partnerApi.ts";
 import { AMT_MAX, PName, fmtAmt, fmtDate, round2 } from "./format-utils.jsx";
-import { lastPurchaseRate, normItemName, } from "./inventory-core.jsx";
+import { lastPurchaseRate, normItemName } from "./inventory-core.jsx";
 import { findItemByCode, logPriceChange } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
 import { calcSupplierDisplayBalance } from "./ledger.jsx";

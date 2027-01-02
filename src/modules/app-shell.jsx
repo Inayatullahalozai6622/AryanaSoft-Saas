@@ -18,7 +18,8 @@ import { AMT_MAX, LiveClock, computeDailyClosing, fmtAmt, fmtDate, useOutside } 
 import { fifoMigrateAll } from "./inventory-core.jsx";
 import { AS_LOGO_ICON, AS_LOGO_WORD, C, CrumbSlot, Icon, PG_BG, SB_BG, SB_BORDER, TB_BG, TB_BORDER } from "./layout.jsx";
 import { authMatches, makeAuth } from "./locks.jsx";
-import { ATT_LABEL, CUR_ID, CUR_MODULE, PERM_ACT, PERM_FEAT, PERM_GROUPS, PERM_SPECIALS, ROLE_DEFS, __set_CUR_MODULE, advOutstanding, advanceCancel, advanceGive, approvalCheck, attMonth, attSet, curUser, firstAllowedNav, navAllowed, openShift, permEffective, permNorm, permOf, permOverrides, permRoleDefault, pinIssue, pinSet, salList, salaryCalc, salaryCancel, salaryPay, specDefault, specOf, staffChangePassword, staffLedger, staffList, staffLog, staffNextNo, staffOpts } from "./permissions.jsx";
+import { saveApprovalPin, unlockApproval } from "../lib/approvalApi.ts";
+import { approvalGrant, ATT_LABEL, CUR_ID, CUR_MODULE, PERM_ACT, PERM_FEAT, PERM_GROUPS, PERM_SPECIALS, ROLE_DEFS, __set_CUR_MODULE, advOutstanding, advanceCancel, advanceGive, approvalCheck, attMonth, attSet, curUser, firstAllowedNav, navAllowed, openShift, permEffective, permNorm, permOf, permOverrides, permRoleDefault, pinIssue, pinSet, salList, salaryCalc, salaryCancel, salaryPay, specDefault, specOf, staffChangePassword, staffLedger, staffList, staffLog, staffNextNo, staffOpts } from "./permissions.jsx";
 import { buildReportHTML, openPrintWindow, rpMoney } from "./print.jsx";
 import { billOpts } from "./print-options.jsx";
 import { GEAR_MAP, SettingsModule, showNotice } from "./settings.jsx";
@@ -606,7 +607,11 @@ export function ApprovalHost(){
     window.addEventListener("as-approval",h); return ()=>window.removeEventListener("as-approval",h); },[]);
   if(!req) return null;
   const close=ok=>{ const r=req; setReq(null); r.done&&r.done(ok); };
-  const submit=()=>{ const r=approvalCheck(code); if(!r.ok){ setErr(r.error); setCode(""); return; } close(true); };
+  const submit=async()=>{
+    const s=await unlockApproval(code.trim());
+    if(s==="ok"){ approvalGrant(); close(true); return; }
+    if(s!=="unset"){ setErr(s==="wrong"?"Incorrect PIN.":s==="blocked"?"Too many wrong attempts. Try again in 15 minutes.":"The server could not be reached."); setCode(""); return; }
+    const r=approvalCheck(code); if(!r.ok){ setErr(r.error); setCode(""); return; } close(true); };
   return (
     <Modal title="Approval required" onClose={()=>close(false)} width={400}>
       <div data-pt="appr-modal" onKeyDown={e=>{ if(e.key==="Enter") submit(); }}>
@@ -632,11 +637,12 @@ function DeniedPage(){
 }
 
 
-function ApprovalPinModal({onClose,onDone}){
+function ApprovalPinModal({onClose,onDone}){   // the server keeps its own hashed copy of this PIN
   const [pin,setPin]=useState(""); const [pin2,setPin2]=useState(""); const [err,setErr]=useState("");
-  const go=()=>{
+  const go=async()=>{
     const pi=pinIssue(pin); if(pi){ setErr(pi); return; }
     if(pin!==pin2){ setErr("The PIN and its confirmation do not match."); return; }
+    const failed=await saveApprovalPin(pin); if(failed){ setErr(failed); return; }
     DB.setObj("security",{...DB.getObj("security"),approvalPin:pinSet(pin)}); staffLog("pin_set","Approval PIN changed"); onDone();
   };
   return (

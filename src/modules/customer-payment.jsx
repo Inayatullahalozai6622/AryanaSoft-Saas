@@ -1,5 +1,6 @@
 // AryanaSoft: module "customer-payment" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { ServerCancelPayment, ServerPaymentForm } from "./server-payment.jsx";
 import { showNotice } from "./settings.jsx";
 import { Printer } from "lucide-react";
@@ -9,8 +10,8 @@ import { r2 } from "./bill-common.jsx";
 import { SOA_CARD } from "./customer-soa.jsx";
 import { daCsv } from "./daily-activities.jsx";
 import { DashGuard, DashKpi, dashKpiGrid, navPreset, presetTab, rangeFromFor, setNavPreset } from "./dashboard.jsx";
-import { SoaDate, bankEntry, cashbookEntry, genId, soaDateAllowed, soaDateErr, soaLogAdd, soaWarnPay, todayS } from "./dates-entries.jsx";
-import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, byHeads, byStamp, cancelPaymentCore, dbTxn, hidePos, modeOf, useColSet } from "./db.jsx";
+import { SoaDate, genId, soaDateAllowed, soaDateErr, soaLogAdd, soaWarnPay, todayS } from "./dates-entries.jsx";
+import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, byHeads, byStamp, hidePos, modeOf, useColSet } from "./db.jsx";
 import { DateTimeCell, PName, fmtAmt, fmtDate, fmtDateTime, timeAgo, wrapText } from "./format-utils.jsx";
 import { nextSort, sortRows } from "./inventory-ui.jsx";
 import { C } from "./layout.jsx";
@@ -116,44 +117,10 @@ export function PayPrintRow({value,onChange,extra}){
     </div>);
 }
 
-// Money back to the way it was: cash/bank entries removed, bank balance corrected, discount entry removed, record moved to cancelled_payments
-export function cancelPaymentCore0(kind,payId,reason){
-  const rs=String(reason||"").trim();
-  if(rs.length<3) return "Please write the reason for cancelling this payment.";
-  const key=payKey(kind);
-  const all=DB.get(key)||[]; const pay=all.find(p=>p.id===payId);
-  if(!pay) return "Payment not found.";
-  if(pay.viaSupplier) return "This entry was made from a Supplier Payment. Cancel it from the Supplier Payment history.";
-  const dm=cancelDayMsg(pay.date); if(dm) return dm;
-  const keys=["customer_payments","supplier_payments","cashbook","bank_transactions","banks","discounts","cancelled_payments"];
-  const snap=Object.fromEntries(keys.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
-  try{
-    const refs=[pay.id,pay.cashRef,`edit-pay-${pay.id}`,`edit-supay-${pay.id}`].filter(Boolean);
-    DB.set("cashbook",(DB.get("cashbook")||[]).filter(e=>!refs.includes(e.ref)));
-    const tx=DB.get("bank_transactions")||[]; const banks=DB.get("banks")||[];
-    tx.filter(e=>refs.includes(e.ref)).forEach(e=>{ const bi=banks.findIndex(b=>b.id===e.bankId); if(bi!==-1) banks[bi].balance=(banks[bi].balance||0)+(e.type==="in"?-e.amount:e.amount); });
-    DB.set("bank_transactions",tx.filter(e=>!refs.includes(e.ref)));
-    DB.set("banks",banks);
-    discountEntrySync({sourceType:kind==="customer"?"cust_payment_discount":"sup_payment_discount",sourceId:pay.id,amount:0});
-    let linked=[];
-    if(kind==="supplier"){
-      const cp=DB.get("customer_payments")||[];
-      linked=cp.filter(p=>p.supplierPayId===pay.id);
-      if(linked.length) DB.set("customer_payments",cp.filter(p=>p.supplierPayId!==pay.id));
-    }
-    DB.set(key,(DB.get(key)||[]).filter(p=>p.id!==pay.id));
-    DB.set("cancelled_payments",[...(DB.get("cancelled_payments")||[]),{...pay,kind,linked,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]);
-    return "";
-  }catch(e){
-    console.error("[cancelPaymentCore]",e);
-    keys.forEach(k=>DB.set(k,JSON.parse(snap[k])));
-    return "The payment could not be cancelled, nothing was changed.";
-  }
-}
 
 function CancelPaymentModal({pay,kind,cur,onClose,onDone}){
   const [reason,setReason]=useState(""); const [err,setErr]=useState(""); const saving=useSaving();
-  const go=()=>{ if(saving) return; const e=cancelPaymentCore(kind,pay.id,reason); if(e){ setErr(e); return; } afterSave(()=>{ playConfirmSound(); onDone(); }); };
+  const go=()=>{ if(saving) return; setErr(OLD_ENTRY); return; afterSave(()=>{ playConfirmSound(); onDone(); }); };
   return (
     <Modal title={`Cancel Payment ${pay.refNo||""}`} onClose={onClose} width={500}>
       <div style={{fontSize:13,color:"var(--as-text-2)",marginBottom:10,lineHeight:1.5}}>

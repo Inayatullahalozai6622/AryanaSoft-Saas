@@ -77,46 +77,5 @@ export function SoaDate({value,onChange,base,style,light,warn,stacked}){
 }
 
 
-export function cashbookEntry({ type, amount, note, ref, date, transaction, detail }) {
-  const list = DB.get("cashbook");
-  list.push({
-    id: genId(),
-    type,
-    amount: Number(amount),
-    transaction: transaction || (type === "in" ? "Cash In" : "Cash Out"),
-    detail: detail || "",
-    note: note || "",
-    ref: ref || "",
-    date: date || todayS(),
-    createdAt: new Date().toISOString(),
-    createdBy: byStamp()
-  });
-  DB.set("cashbook", list);
-}
 
 
-export function bankEntry({ bankId, type, amount, note, ref, date, transaction, detail }) {
-  // Add transaction to bank_transactions
-  const list = DB.get("bank_transactions");
-  list.push({
-    id: genId(),
-    bankId,
-    type,
-    amount: Number(amount),
-    transaction: transaction || (type === "in" ? "Bank In" : "Bank Out"),
-    detail: detail || "",
-    note: note || "",
-    ref: ref || "",
-    date: date || todayS(),
-    createdAt: new Date().toISOString(),
-    createdBy: byStamp()
-  });
-  DB.set("bank_transactions", list);
-  // Update bank balance
-  const banks = DB.get("banks");
-  const idx = banks.findIndex(b => b.id === bankId);
-  if (idx !== -1) {
-    banks[idx].balance = (banks[idx].balance || 0) + (type === "in" ? Number(amount) : -Number(amount));
-    DB.set("banks", banks);
-  }
-}

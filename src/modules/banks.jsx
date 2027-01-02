@@ -1,5 +1,6 @@
 // AryanaSoft: module "banks" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { cancelTransfer, createTransfer, setOpeningCash } from "../lib/moneyApi.ts";
 import { useRef, useState } from "react";
 import { runCommand } from "../lib/serverCommands.ts";
@@ -9,7 +10,7 @@ import { cancelDayMsg } from "./customer-payment.jsx";
 import { BillQuickViewModal } from "./customer-soa.jsx";
 import { normPartyName } from "./customers.jsx";
 import { rangeFromFor } from "./dashboard.jsx";
-import { bankEntry, cashbookEntry, genId, todayS } from "./dates-entries.jsx";
+import { genId, todayS } from "./dates-entries.jsx";
 import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, byHeads, hidePos, ledgerGhosts, modeOf, useColSet } from "./db.jsx";
 import { rpAddDays } from "./financial-reports.jsx";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime, pad, wrapText } from "./format-utils.jsx";
@@ -50,20 +51,6 @@ const bkCmpSub=(cmp,now,prev,upGood)=>{
   const up=pct>0; return {sub:`${up?"▲":"▼"} ${Math.abs(pct)}% vs ${lab}`,subColor:(up===upGood)?"#16A34A":"#DC2626"};
 };
 
-// Reverse a Cash Deposit / Withdrawal / Bank Transfer: opposite entries on both sides, originals marked, nothing deleted.
-function bankReverseByRef(ref, reason){
-  const bt=(DB.get("bank_transactions")||[]).filter(t=>t.ref===ref&&!t.reversed);
-  const cb=(DB.get("cashbook")||[]).filter(t=>t.ref===ref&&!t.reversed);
-  if(!bt.length) return false;
-  const nref=`rev-${ref}`, today=todayS();
-  bt.forEach(t=>bankEntry({bankId:t.bankId,type:t.type==="in"?"out":"in",amount:t.amount,ref:nref,date:today,
-    transaction:"Reversal",detail:`Reversal of ${t.transaction||"entry"}`,note:`Reason: ${reason}`}));
-  cb.forEach(t=>cashbookEntry({type:t.type==="in"?"out":"in",amount:t.amount,ref:nref,date:today,
-    transaction:"Reversal",detail:`Reversal of ${t.transaction||"entry"}`,note:`Reason: ${reason}`}));
-  const L=DB.get("bank_transactions"); L.forEach(t=>{ if(t.ref===ref) t.reversed=true; }); DB.set("bank_transactions",L);
-  const K=DB.get("cashbook"); K.forEach(t=>{ if(t.ref===ref) t.reversed=true; }); DB.set("cashbook",K);
-  return true;
-}
 
 
 export function BanksModule({navigate}) {
@@ -405,16 +392,7 @@ function BankHistoryPage({ cur, bank, onBack, navigate }) {
       if(msg){ setRevErr(msg); return; }
       setRevFor(null); setRevWhy(""); setRevErr(""); setTick(tick+1); return;
     }
-    if(!why){ setRevErr("Please write the reason"); return; }
-    { const dm=cancelDayMsg(revFor.date); if(dm){ setRevErr(dm); return; } }
-    // would a reversal take any bank below zero? (only when the Negative balance rule is Block)
-    if(bo.negative==="block"){
-      const bad=(DB.get("bank_transactions")||[]).filter(t=>t.ref===revFor.ref&&!t.reversed&&t.type==="in")
-        .find(t=>{ const b=(DB.get("banks")||[]).find(x=>x.id===t.bankId); return b && r2((b.balance||0)-t.amount)<0; });
-      if(bad){ setRevErr("This reversal would make a bank balance negative."); return; }
-    }
-    if(!bankReverseByRef(revFor.ref, why)){ setRevErr("Nothing to reverse"); return; }
-    setRevFor(null); setRevWhy(""); setRevErr(""); setTick(tick+1);
+    setRevErr(OLD_ENTRY);
   };
 
   const printSlip = t => {

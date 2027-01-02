@@ -114,13 +114,6 @@ export const discKind = e => {
   return e.title==="Supplier Discount"?"supplier":(e.title==="Purchase Return Discount"||e.title==="Purchase Return Deduction")?"purReturn":"customer";
 };
 
-// A Purchase Bill discount lowers what we owe the supplier while stock stays valued at the full
-// rate — a real gain, booked as Discount Received. One entry per bill; created/updated/removed on save/edit.
-export function syncPurchaseBillDiscount(bill){
-  // The discount now lives inside the stock cost (FIFO lot cost) — no separate P&L entry. This removes any old one.
-  discountEntrySync({sourceType:"pur_bill_discount", sourceId:bill.id, title:"Supplier Discount",
-    amount:0, date:bill.date, createdAt:bill.createdAt, refNo:bill.no, party:bill.supplierName||"Supplier"});
-}
 
 // Old versions booked Purchase Bill discounts as P&L "Discount Received" entries. Now the discount reduces the
 // item cost instead, so those entries are removed once and every item is rebuilt with the discounted lot cost.

@@ -6,7 +6,7 @@ import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from
 import { BillDetailPage } from "./customer-soa.jsx";
 import { navPreset, rangeFromFor, setNavPreset } from "./dashboard.jsx";
 import { genId, isoToLocalDate, todayS } from "./dates-entries.jsx";
-import { ColsMenu, DB, dbBatch, dbTxn, hidePos, useColSet } from "./db.jsx";
+import { ColsMenu, DB, dbBatch, hidePos, useColSet } from "./db.jsx";
 import { STANDARD_UNITS, deleteProduct, listEntries, removeListEntry, renameListEntry, addListEntry, saveProduct, setProductStatus } from "../lib/productApi.ts";
 import { listTaxRates } from "../lib/tax.ts";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";

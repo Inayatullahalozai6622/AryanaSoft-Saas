@@ -1,5 +1,6 @@
 // AryanaSoft: module "customer-soa" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { money, updateSale, useSaleTax, useSaleVersion } from "../lib/saleApi.ts";
 import { afterSave } from "../lib/sync.ts";
 import { useSaving } from "./save-gate.jsx";
@@ -10,7 +11,7 @@ import { AddNoteModal } from "./calculator.jsx";
 import { cancelDayMsg } from "./customer-payment.jsx";
 import { setNavPreset } from "./dashboard.jsx";
 import { SoaDate, SoaDateCell, genId, isoToLocalDate, localDateS, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
-import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, dbTxn, modeOf, pickCols, useColSet } from "./db.jsx";
+import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, modeOf, pickCols, useColSet } from "./db.jsx";
 import { rpAddDays } from "./financial-reports.jsx";
 import { AMT_MAX, DateTimeCell, PName, fmtAmt, fmtDate, fmtDateTime, formatSoaNote, partyLabel, round2 } from "./format-utils.jsx";
 import { costLockMsg, costTxBegin, costTxEnd, fifoAvailable, fifoEnsureAllocations, fifoPlan, recomputeItemCost, saleBillStockOut } from "./inventory-core.jsx";
@@ -1428,162 +1429,7 @@ function BillEditModal({ bill, cur, onClose, onSaved }) {
     if(r.data.warning) showNotice(r.data.warning);
     playConfirmSound(); onSaved();
   };
-  const save = ()=>{ if(bill.serverSale){ serverSave(); return; } try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const saveRaw = ()=>{
-    { const ym=methodLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
-    const __tx=costTxBegin();
-    if(cart.length===0){setErrMsg("Add at least one item.");return;}
-    if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}
-    {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
-    if(!selCust){setErrMsg("Please select a customer from the list.");return;}
-    if(opts.creditLimitMode==="block"){   // same rule as a new bill: an edit may not push the customer further over his credit limit
-      const rec=(DB.get("customers")||[]).find(c=>c.id===selCust.id); const lim=Number(rec&&rec.creditLimit)||0;
-      if(rec && lim>0){
-        const before=calcCustomerDisplayBalance(rec.id); const same=rec.id===bill.customerId;
-        const after=same?before-(bill.remaining||0)+(remaining||0):before+(remaining||0);
-        if(after>lim && after>before+0.005){ setErrMsg(`Credit limit exceeded. Limit ${cur} ${fmtAmt(lim)}, balance after this change ${cur} ${fmtAmt(after)}. Receive more payment or reduce the credit.`); return; }
-      }
-    }
-    { const zq=cart.find(r=>!(r.qty>0)); if(zq){setErrMsg(`"${zq.name}" has an invalid quantity. Please enter a quantity above zero.`);return;}
-      const zr=cart.find(r=>!r.rate||r.rate<1); if(zr){setErrMsg(`"${zr.name}" has an invalid Sale Price. Please enter a price of at least 1.`);return;} }
-
-    const overStock = cart.find(r=>r.qty>r.stock);
-    if(overStock){
-      setErrMsg(`"${overStock.name}" quantity (${overStock.qty}) exceeds available stock (${overStock.stock}). Please correct the quantity before updating.`);
-      return;
-    }
-
-    [...new Set([...cart.map(r=>r.itemId),...(bill.items||[]).map(i=>i.itemId)])].forEach(id=>fifoEnsureAllocations(id));
-    const allBillsDB = DB.get("bills");
-    const idx = allBillsDB.findIndex(b=>b.id===bill.id);
-    if(idx===-1){setErrMsg("Bill not found.");return;}
-
-    // FIFO lots: keep the lots this bill already holds; extra qty only from lots that existed when the
-    // bill was created (and still have live stock); removed qty goes back to the lot it came from.
-    const liveBill = allBillsDB[idx];
-    { // stock/cost of a closed period cannot change; payments, customer, rate and comments still can
-      const sig=l=>(l||[]).map(x=>`${x.itemId}|${!!x.dmg}|${parseFloat(x.qty)||0}`).sort().join(";");
-      const lm=costLockMsg(liveBill.date);
-      if(lm && sig(liveBill.items)!==sig(cart)){ setErrMsg(lm); return; }
-    }
-    const retQtyOf = itemId => (DB.get("sale_returns")||[]).filter(x=>x.billId===bill.id)
-      .reduce((s,x)=>s+((x.items||[]).filter(i=>i.itemId===itemId).reduce((t,i)=>t+(parseFloat(i.returnQty)||0),0)),0);
-    for(const old of (liveBill.items||[])){
-      if(!cart.some(r=>r.itemId===old.itemId&&!!r.dmg===!!old.dmg) && retQtyOf(old.itemId)>0){
-        setErrMsg(`"${old.name}" cannot be removed — ${retQtyOf(old.itemId)} already returned against this bill.`);return;
-      }
-    }
-    const editPlans={};
-    for(const r of cart){
-      const oldLine=(liveBill.items||[]).find(i=>i.itemId===r.itemId&&!!i.dmg===!!r.dmg);
-      const ret=retQtyOf(r.itemId);
-      if(r.qty<ret){ setErrMsg(`"${r.name}" quantity cannot be less than the ${ret} already returned against this bill.`);return; }
-      const p=fifoPlan({itemId:r.itemId,qty:r.qty,cutoff:liveBill.createdAt||"",oldAlloc:oldLine?.lots||[],dmg:!!r.dmg});
-      if(!p.ok){
-        setErrMsg(`"${r.name}" — only ${p.available} available from the stock lots that existed when this bill was created.`);return;
-      }
-      editPlans[r.rowId]=p;
-    }
-
-    { const se=soaDateErr(soaDate,"sale",selCust?.id||bill.customerId,bill.date); if(se){setErrMsg(se);return;} }
-    const today = todayS();
-    const ref   = `edit-${bill.id}`;
-    const origDate = bill.date || today; // preserve the bill's original date — editing must not shift it
-    const origCreatedAt = bill.createdAt || new Date().toISOString(); // preserve original time too
-    const newCustName = selCust?.name || custSearch.trim() || bill.customerName;
-
-    // ── DIRECT REPLACE: Update stock movements in-place ──
-    const allMoves = DB.get("stock_movements") || [];
-    const oldMoves = allMoves.filter(m => m.sourceId === bill.id);
-    DB.set("stock_movements", allMoves.filter(m => m.sourceId !== bill.id));
-    // Undo old stock OUT (add back to inventory)
-    const invDB = DB.get("inventory") || [];
-    oldMoves.filter(m=>m.type==="out").forEach(m => {
-      const i = invDB.findIndex(x => x.id === m.itemId);
-      if (i !== -1) invDB[i].stock = (invDB[i].stock||0) + m.qty;
-    });
-    DB.set("inventory", invDB);
-    // Apply new stock OUT
-    cart.forEach(r => { if(!r.dmg) saleBillStockOut(r.itemId, r.qty, bill.id, bill.no, origDate, origCreatedAt); });
-
-    // ── DIRECT REPLACE: Update cashbook in-place ─────────
-    // Remove old cashbook entries for this bill ref, add new
-    const allCash = DB.get("cashbook") || [];
-    const cashKept = allCash.filter(e =>
-      e.ref !== `sale-${bill.id}` &&   // original new-bill ref
-      e.ref !== `edit-${bill.id}` &&   // previous edit ref
-      e.ref !== `ret-${bill.id}` &&    // change-return ref
-      e.ref !== `ret-edit-${bill.id}`  // edit change-return ref
-    );
-    // Build new cashbook entry
-    const newCashEntries = [];
-    if (cash > 0) {
-      newCashEntries.push({ id:genId(), type:"in", amount:cash, ref, date:origDate,
-        transaction:"Received from Customer",
-        detail:`${newCustName} — #${bill.no}${bank>0?" (Cash)":""}`, note:comments, createdAt:origCreatedAt });
-    }
-    // Change given back to the customer on an overpaid bill: the old entry is removed above, so it must be written again here
-    if (returnCash && netPaid > netTotal) {
-      newCashEntries.push({ id:genId(), type:"out", amount:r2(netPaid-netTotal), ref:`ret-edit-${bill.id}`, date:origDate,
-        transaction:"Cash Return to Customer", detail:`${newCustName} — #${bill.no}`, note:"Change returned", createdAt:origCreatedAt });
-    }
-    DB.set("cashbook", [...cashKept, ...newCashEntries]);
-
-    // ── DIRECT REPLACE: Update bank entries + balance ────
-    const allBankTx = DB.get("bank_transactions") || [];
-    // Find old bank entries to reverse their balance impact
-    const oldBankEntries = allBankTx.filter(e =>
-      e.ref === `sale-${bill.id}` ||
-      e.ref === `edit-${bill.id}` ||
-      e.ref === `ret-${bill.id}`
-    );
-    const bankKept = allBankTx.filter(e =>
-      e.ref !== `sale-${bill.id}` &&
-      e.ref !== `edit-${bill.id}` &&
-      e.ref !== `ret-${bill.id}`
-    );
-    // Reverse old bank balance impacts
-    const allBanksDB = DB.get("banks") || [];
-    oldBankEntries.forEach(e => {
-      const bi = allBanksDB.findIndex(b => b.id === e.bankId);
-      if (bi !== -1) allBanksDB[bi].balance = (allBanksDB[bi].balance||0) + (e.type==="in" ? -e.amount : e.amount);
-    });
-    // Add new bank entry and update balance
-    cleanSplits(bankSplits).forEach(r => {
-      bankKept.push({ id:genId(), bankId:r.bankId, type:"in", amount:r.amount, ref, date:origDate,
-        transaction:"Received from Customer",
-        detail:`${newCustName} — #${bill.no} (${(allBanks.find(b=>b.id===r.bankId)||{}).name||"Bank"})`, note:comments, createdAt:origCreatedAt });
-      const bi = allBanksDB.findIndex(b => b.id === r.bankId);
-      if (bi !== -1) allBanksDB[bi].balance = (allBanksDB[bi].balance||0) + r.amount;
-    });
-    DB.set("bank_transactions", bankKept);
-    DB.set("banks", allBanksDB);
-
-    // ── Save updated bill ────────────────────────────────
-    allBillsDB[idx]={
-      ...allBillsDB[idx],
-      customerId: selCust?.id || bill.customerId,
-      customerName: selCust?.name || custSearch.trim() || bill.customerName,
-      phone: custPhoneRef.current,
-      address: custAddressRef.current,
-      area: custArea,
-      items: cart.map(r=>({itemId:r.itemId,name:r.name,qty:r.qty,
-        rate:r.rate,disc:r.disc,cp:editPlans[r.rowId].cost,lots:editPlans[r.rowId].lots,amount:r.amount,...(r.dmg?{dmg:true}:{})})),
-      subTotal,discType,discVal:dv,discAmt,extraCharges:extra,netTotal,
-      netPaid,splitEnabled,cashAmt:cash,bankAmt:bank,
-      bankId:selBankId,bankSplits:cleanSplits(bankSplits),returnCash,remaining,comments,
-      soaDate:(soaDateAllowed()?soaDate:(bill.soaDate||""))||undefined,
-      updatedAt:new Date().toISOString(),
-    };
-    allBillsDB[idx]=withEditLog(bill,allBillsDB[idx],cur);
-    DB.set("bills",allBillsDB);
-    // Recompute stock fresh from full history now that the edited bill is saved
-    // (a sale never changes the item's cost basis, but this keeps stock itself
-    // consistent with the same canonical replay used everywhere else).
-    { const ids=[...new Set([...cart.map(r=>r.itemId),...(liveBill.items||[]).map(i=>i.itemId)])]; ids.forEach(id=>recomputeItemCost(id));
-      const cm=costTxEnd(__tx,ids); if(cm){ setErrMsg(cm); return; } }
-    afterSave(()=>{ playConfirmSound(); onSaved(); });
-  };
+  const save = ()=>{ if(bill.serverSale){ serverSave(); return; } setErrMsg(OLD_ENTRY); };
 
   const inp=(x={})=>({height:30,border:`1px solid ${C.slate[200]}`,borderRadius:6,
     padding:"0 8px",fontSize:13,color:"var(--as-text)",background:"#fff",...x});

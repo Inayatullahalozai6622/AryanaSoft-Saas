@@ -1,5 +1,6 @@
 // AryanaSoft: module "sale-return" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { cancelPurchaseReturn, cancelSaleReturn, createSaleReturn, paidLines, returnAmount, updateSaleReturn, useReturnVersion } from "../lib/returnApi.ts";
 import { afterSave } from "../lib/sync.ts"; import { useSaving } from "./save-gate.jsx";
 import { RotateCcw, SquarePen } from "lucide-react";
@@ -9,7 +10,7 @@ import { cancelDayMsg } from "./customer-payment.jsx";
 import { daCsv } from "./daily-activities.jsx";
 import { DashKpi, dashKpiGrid, monthStartS, presetTab, rangeFromFor } from "./dashboard.jsx";
 import { SoaDate, genId, soaDateAllowed, soaDateErr, soaLogAdd, todayS } from "./dates-entries.jsx";
-import { ByCells, ColsMenu, DB, byHeads, byStamp, cancelReturnCore, dbTxn, hidePos, modeOf, useColSet } from "./db.jsx";
+import { ByCells, ColsMenu, DB, byHeads, byStamp, hidePos, modeOf, useColSet } from "./db.jsx";
 import { CancelEntryModal } from "./expenses.jsx";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";
 import { FIFO_CONFLICTS, RETURN_REASONS, costLockMsg, costTxBegin, costTxEnd, fifoConflictMsg, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
@@ -58,49 +59,6 @@ function retFundsCheck({cash,bank,bankId,po}){
   return "";
 }
 
-// Cancel a return: same day only, reason required. Undoes stock, cash/bank and discount entries and keeps the record as Cancelled.
-export function cancelReturnCore0(kind,id,reason){
-  const rs=String(reason||"").trim();
-  if(rs.length<3) return "Please write the reason for cancelling this return.";
-  const key=retKey(kind); const r=(DB.get(key)||[]).find(x=>x.id===id);
-  if(!r) return "Return not found.";
-  if(r.serverReturn) return "This return can only be cancelled from the Return History.";
-  const dm=cancelDayMsg(r.date); if(dm) return dm;
-  const isS=kind==="sale";
-  const moves=(DB.get("stock_movements")||[]).filter(m=>m.sourceId===r.id && m.type===(isS?"in":"out"));
-  if(isS){
-    const inv=DB.get("inventory")||[]; const need={};
-    moves.forEach(m=>{ need[m.itemId]=(need[m.itemId]||0)+m.qty; });
-    for(const [iid,q] of Object.entries(need)){ const it=inv.find(x=>x.id===iid); if(it&&(it.stock||0)-q<0) return `Cannot cancel: ${it.name} from this return was already sold again.`; }
-  }
-  const keys=[key,retCancelKey(kind),"stock_movements","inventory","cashbook","bank_transactions","banks","discounts"];
-  const snap=Object.fromEntries(keys.map(k=>[k,JSON.stringify(DB.get(k)||[])]));
-  try{
-    const allM=DB.get("stock_movements")||[];
-    DB.set("stock_movements",allM.filter(m=>m.sourceId!==r.id));
-    const invNow=DB.get("inventory")||[];
-    moves.forEach(m=>{ const i=invNow.findIndex(x=>x.id===m.itemId); if(i!==-1) invNow[i].stock=(invNow[i].stock||0)+(isS?-m.qty:m.qty); });
-    DB.set("inventory",invNow);
-    const ref=`${isS?"sale":"purchase"}-return-${r.id}`;
-    DB.set("cashbook",(DB.get("cashbook")||[]).filter(e=>e.ref!==ref));
-    DB.set("bank_transactions",(DB.get("bank_transactions")||[]).filter(e=>e.ref!==ref));
-    if(!isS && (r.bankRefund||0)>0 && r.bankId){
-      const banksDB=DB.get("banks")||[]; const i=banksDB.findIndex(b=>b.id===r.bankId);
-      if(i!==-1){ banksDB[i].balance=(banksDB[i].balance||0)-r.bankRefund; DB.set("banks",banksDB); }
-    }
-    if(!isS) DB.set("discounts",(DB.get("discounts")||[]).filter(e=>!(e.sourceType==="pur_return_discount"&&e.sourceId===r.id)));
-    DB.set(key,(DB.get(key)||[]).filter(x=>x.id!==r.id));
-    DB.set(retCancelKey(kind),[...(DB.get(retCancelKey(kind))||[]),{...r,cancelled:true,cancelReason:rs,cancelledAt:new Date().toISOString(),cancelledBy:byStamp()}]);
-    const rids=[...new Set((r.items||[]).map(it=>it.itemId))]; rids.forEach(iid=>recomputeItemCost(iid));
-    { const cm=fifoConflictMsg(rids);
-      if(cm){ keys.forEach(k=>DB.set(k,JSON.parse(snap[k]))); rids.forEach(id=>{ delete FIFO_CONFLICTS[id]; recomputeItemCost(id); }); return "This return cannot be cancelled. "+cm; } }
-    return "";
-  }catch(e){
-    console.error("[cancelReturnCore]",e);
-    keys.forEach(k=>DB.set(k,JSON.parse(snap[k])));
-    return "The return could not be cancelled, nothing was changed.";
-  }
-}
 
 const retMethodText=r=>[(r.cashRefund||0)>0&&"Cash",(r.bankRefund||0)>0&&"Bank",(r.soaAdjust||0)>0&&"Balance"].filter(Boolean).join(" + ")||"—";
 
@@ -295,7 +253,7 @@ export function ReturnHistoryPanel({kind,cur,onNew,onEdit}){
       {cancelFor&&<CancelEntryModal title={`Cancel Return ${cancelFor.refNo}`} confirmLabel="Cancel Return"
         desc={<>This undoes the stock and the {isS?"refund":"money received"} of <b>{money(cancelFor.netRefundable||0)}</b>. The return stays in the history as <b>Cancelled</b> with your reason.</>}
         onClose={()=>setCancelFor(null)} onSubmit={async rs=>{
-          if(!cancelFor.serverReturn) return cancelReturnCore(kind,cancelFor.id,rs);
+          if(!cancelFor.serverReturn) return OLD_ENTRY;
           if(!cancelVersion) return "The server has not answered yet. Please try again.";
           const r=await (kind==="purchase"?cancelPurchaseReturn:cancelSaleReturn)(cancelFor.id,cancelVersion,rs); return r.ok?"":r.error;
         }} onDone={()=>{setCancelFor(null);setTick(n=>n+1);}}/>}
@@ -516,120 +474,7 @@ function SaleReturnForm({cur, allBanks, onHistory, prefillRet, onSaved}) {
     catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); }
     finally{ busyRef.current=false; }
   };
-  const handleFinalize=()=>{ if(bill.serverSale){ serverSave(); return; } try{ dbTxn(()=>handleFinalizeRaw()); }catch(e){ setErrMsg("Could not save — nothing was changed. "+(e&&e.message||e)); } };
-  const handleFinalizeRaw=()=>{
-    setErrMsg("");
-    if(!Object.values(returnQtys).some(q=>q>0)){setErrMsg("Enter the return quantity for at least one item.");return;}
-    if(bankNum>0&&!selBankId){setErrMsg("Please select a bank.");return;}
-    if(cashNum+bankNum>netRef){setErrMsg("Cash + Bank cannot exceed the Net Refundable amount.");return;}
-    // A walk-in sale has no customer account, so there is nowhere to keep a credit — the whole refund must be paid out now
-    if(bill.customerId==="walk-in" && r2(cashNum+bankNum)<r2(netRef)){ if(!bankNum) setCashRefund(String(r2(netRef))); setErrMsg("This was a walk-in sale (no customer account), so the full refund is paid out now. The full amount is filled in — press Finalize again, or choose Bank."); return; }
-    if(!prefillRet && retPo.funds==="block" && fundsMsg){setErrMsg(fundsMsg);return;}
-    if(busyRef.current) return;
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },700);
-
-    { const se=soaDateErr(soaDate,"sale",bill.customerId,prefillRet?.date); if(se){setErrMsg(se);return;} }
-    const today=todayS();
-    const __tx=costTxBegin();
-    const retId  = prefillRet?prefillRet.id:genId();
-    const refNo  = prefillRet?prefillRet.refNo:nextRetNo("sale");
-    const ref    = `sale-return-${retId}`;
-    const origDate = prefillRet?.date || today; // preserve the return's original date — editing must not shift it
-    const origCreatedAt = prefillRet?.createdAt || new Date().toISOString(); // preserve original time too
-
-    const retItems=billItems.filter(it=>(returnQtys[lineKey(it)]||0)>0).map(it=>({
-      itemId:it.itemId, name:it.name, rate:it.rate,
-      returnQty:returnQtys[lineKey(it)]||0,
-      dmgQty:it.dmg?0:Math.min(returnQtys[lineKey(it)]||0,dmgQtys[lineKey(it)]||0),
-      dmgLine:!!it.dmg,
-      returnPrice:(returnQtys[lineKey(it)]||0)*(it.rate||0),
-    }));
-
-    const retRecord={
-      id:retId, refNo, billId:bill.id, billNo:bill.no,
-      customerId:bill.customerId, customerName:bill.customerName,
-      items:retItems, subTotal, discRs:discRsNum, discPct:discPctNum,
-      totalDisc, netRefundable:netRef,
-      cashRefund:cashNum, bankRefund:bankNum,
-      bankId:bankNum>0?selBankId:null,
-      soaAdjust:soaAdj,
-      reason:reason, note:note.trim(),
-      date:origDate, createdAt:origCreatedAt,
-      ...(soaDateAllowed()?(soaDate?{soaDate}:{}):(prefillRet?.soaDate?{soaDate:prefillRet.soaDate}:{})),
-      ...(prefillRet&&prefillRet.createdBy?{createdBy:prefillRet.createdBy}:{}),
-      ...(prefillRet?{editLog:soaLogAdd(prefillRet,{soaDate:soaDateAllowed()?soaDate:(prefillRet.soaDate||"")})}:{}),
-      updatedAt:prefillRet?new Date().toISOString():undefined,
-    };
-
-    const rets=DB.get("sale_returns")||[];
-    if(prefillRet){
-      const idx=rets.findIndex(r=>r.id===prefillRet.id);
-      if(idx!==-1) rets[idx]=retRecord; else rets.push(retRecord);
-    } else {
-      rets.push(retRecord);
-    }
-    DB.set("sale_returns",rets);
-
-    // Stock: undo old if editing, then re-add fresh — cost basis is fully
-    // re-derived by recomputeItemCost() below, so no manual blend/reverse math
-    // is needed here anymore (this used to be the trickiest part of the whole
-    // costing system — a returned unit needs to go back in at the cost it left
-    // at, not today's average — recomputeItemCost() now handles that correctly
-    // by reading each sale return's original bill.items[].cp directly).
-    if(prefillRet){
-      const allM=DB.get("stock_movements")||[];
-      const oldRetMoves=allM.filter(m=>m.sourceId===retId&&m.type==="in");
-      DB.set("stock_movements",allM.filter(m=>m.sourceId!==retId));
-      const invNow=DB.get("inventory")||[];
-      oldRetMoves.forEach(m=>{
-        const i=invNow.findIndex(x=>x.id===m.itemId);
-        if(i!==-1) invNow[i].stock=(invNow[i].stock||0)-m.qty;
-      });
-      DB.set("inventory",invNow);
-    }
-    retItems.forEach(it=>{
-      const goodQty = it.dmgLine ? 0 : it.returnQty-it.dmgQty;    // damaged units go to the damaged bucket, not to sellable stock
-      if(goodQty>0) stockMovement({itemId:it.itemId,type:"in",qty:goodQty,
-        source:"sale_return",sourceId:retId,sourceNo:refNo,
-        note:`Sale Return #${refNo} — ${bill.customerName}`,date:origDate,createdAt:origCreatedAt});
-    });
-    // Recompute cost fresh from full history — correct regardless of how many
-    // times this return has been edited, or what else has happened to the item.
-    { const ids=[...new Set(retItems.map(it=>it.itemId))]; ids.forEach(id=>recomputeItemCost(id));
-      const cm=costTxEnd(__tx,ids); if(cm){ busyRef.current=false; setErrMsg(cm); return; } }
-
-    // Cash/Bank direct replace
-    const detail=`${bill.customerName} — Return #${refNo} (Inv #${bill.no})`;
-    const allC=DB.get("cashbook")||[];
-    const allB=DB.get("bank_transactions")||[];
-    const keptC=allC.filter(e=>e.ref!==ref);
-    const keptB=allB.filter(e=>e.ref!==ref);
-    // Bank balance must move together with the bank ledger: first undo what the old saved entries did (edit), then apply the new refund
-    const banksNow=DB.get("banks")||[];
-    allB.filter(e=>e.ref===ref).forEach(e=>{ const bi=banksNow.findIndex(b=>b.id===e.bankId); if(bi!==-1) banksNow[bi].balance=r2((banksNow[bi].balance||0)+(e.type==="out"?(e.amount||0):-(e.amount||0))); });
-    if(cashNum>0) keptC.push({id:genId(),type:"out",amount:cashNum,ref,date:origDate,
-      transaction:"Sale Return — Cash Refund",detail,note:`Return #${refNo}`,createdAt:origCreatedAt});
-    if(bankNum>0&&selBankId){
-      keptB.push({id:genId(),bankId:selBankId,type:"out",amount:bankNum,ref,date:origDate,
-        transaction:"Sale Return — Bank Refund",detail,note:`Return #${refNo}`,createdAt:origCreatedAt});
-      const bi=banksNow.findIndex(b=>b.id===selBankId); if(bi!==-1) banksNow[bi].balance=r2((banksNow[bi].balance||0)-bankNum);
-    }
-    DB.set("cashbook",keptC);
-    DB.set("bank_transactions",keptB);
-    DB.set("banks",banksNow);
-
-    busyRef.current=true; setTimeout(()=>{ busyRef.current=false; },30000);
-    afterSave(()=>{
-      busyRef.current=false;
-      playConfirmSound();
-      if(printA4) printReturn(retRecord,"sale");
-      setInvoiceSearch("");
-      setBill(null);
-      setReturnQtys({}); setDmgQtys({}); setRawQ({}); discTouched.current=false; setReason(""); setNote("");
-      setDiscRs("");setDiscPct("");setCashRefund("");setBankRefund("");
-      if(prefillRet&&onSaved) onSaved();
-    });
-  };
+  const handleFinalize=()=>{ if(bill.serverSale){ serverSave(); return; } setErrMsg(OLD_ENTRY); };
 
   const ro =(x={})=>({height:32,border:`1px solid ${C.slate[200]}`,borderRadius:6,padding:"0 9px",
     fontSize:13,color:"var(--as-text-2)",background:C.slate[50],width:"100%",...x});

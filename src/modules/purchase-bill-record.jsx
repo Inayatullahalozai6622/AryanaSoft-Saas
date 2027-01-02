@@ -1,5 +1,6 @@
 // AryanaSoft: module "purchase-bill-record" (auto-split from the original single file; code unchanged)
 
+import { OLD_ENTRY } from "../lib/oldEntry.ts";
 import { updatePurchase, usePurchaseVersion } from "../lib/purchaseApi.ts";
 import { money, useSaleTax } from "../lib/saleApi.ts";
 import { updatePrices } from "../lib/productApi.ts";
@@ -10,7 +11,7 @@ import { CancelBillModal, PayFields, cleanSplits, normInvNo, qtyNum, r2, splitCh
 import { cancelDayMsg } from "./customer-payment.jsx";
 import { BillDetailPage } from "./customer-soa.jsx";
 import { SoaDate, genId, soaDateAllowed, soaDateErr, todayS } from "./dates-entries.jsx";
-import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, dbTxn, modeOf, pickCols, useColSet } from "./db.jsx";
+import { ByCells, ByLine, CancelTag, ColsMenu, DB, WasAmt, modeOf, pickCols, useColSet } from "./db.jsx";
 import { AMT_MAX, DateTimeCell, PName, fmtAmt, fmtDateTime, partyLabel, round2 } from "./format-utils.jsx";
 import { costLockMsg, costTxBegin, costTxEnd, fifoEnsureAllocations, fifoLotUsage, lastPurchaseRate, recomputeItemCost, stockMovement } from "./inventory-core.jsx";
 import { PagerBar, logPriceChange, nextSort, sortRows, usePaging } from "./inventory-ui.jsx";
@@ -22,7 +23,7 @@ import { billOpts } from "./print-options.jsx";
 import { SaleMgGroup, useSaleMargin } from "./purchase-bill.jsx";
 import { showNotice } from "./settings.jsx";
 import { PremKpi, RowActionsMenu, useBackState } from "./shell-widgets.jsx";
-import { playConfirmSound, syncPurchaseBillDiscount } from "./sounds-discounts.jsx";
+import { playConfirmSound } from "./sounds-discounts.jsx";
 import { Msg, useMsg } from "./toast.jsx";
 import { Btn, Empty, PrintBtn, SortHeadRow, useFitZoom } from "./ui-kit.jsx";
 
@@ -444,129 +445,7 @@ function PurchaseBillEditModal({ bill, cur, onClose, onSaved }) {
     if(!r.ok){ setErrMsg(r.error); return; }
     playConfirmSound(); onSaved();
   };
-  const save = ()=>{ if(srv){ serverSave(); return; } try{ dbTxn(()=>saveRaw()); }catch(err){ setErrMsg("Could not save — nothing was changed. "+(err&&err.message||err)); } };
-  const saveRaw = ()=>{
-    { const ym=methodLockMsg(bill.date); if(ym){ setErrMsg(ym); return; } }
-    const __tx=costTxBegin();
-    if(cart.length===0){setErrMsg("Add at least one item.");return;}
-    if(!isFinite(netTotal)||netTotal>AMT_MAX){setErrMsg("Bill total is too large. The maximum is "+fmtAmt(AMT_MAX)+".");return;}
-    {const se=splitCheck(bankSplits,netTotal); if(se){setErrMsg(se);return;}}
-    if(!selSup){setErrMsg("Please select a supplier from the list.");return;}
-    { const zq=cart.find(r=>!(qtyNum(r.qty)>0)); if(zq){setErrMsg(`"${zq.name}" has an invalid quantity. Please enter a quantity above zero.`);return;}
-      const zp=cart.find(r=>!(parseFloat(r.pp)>=1)); if(zp){setErrMsg(`"${zp.name}" has an invalid Purchase Price. Please enter a price of at least 1.`);return;} }
-    if(opts.supInvoice && supInvNo.trim() && (opts.dupInvoice==="block"||opts.dupInvoice==="warn")){
-      const d=(DB.get("bills")||[]).find(b=>b.id!==bill.id&&b.type==="purchase"&&!b.cancelled&&b.supplierId===selSup.id&&normInvNo(b.supplierInvoiceNo)===normInvNo(supInvNo));
-      if(d && opts.dupInvoice==="block"){ setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${d.no}). A duplicate is not allowed.`); return; }
-      if(d && opts.dupInvoice==="warn" && dupAckKey!==selSup.id+"|"+normInvNo(supInvNo)){
-        setDupAckKey(selSup.id+"|"+normInvNo(supInvNo));
-        setErrMsg(`Supplier invoice "${supInvNo.trim()}" is already recorded for ${selSup.name} (Bill #${d.no}). Press UPDATE again to save it anyway.`); return; }
-    }
-    { const miss=cart.find(r=>!r.expiry&&allItems.find(x=>x.id===r.itemId)?.trackExpiry); if(miss){setErrMsg(`Enter the expiry date for "${miss.name}".`);return;} }
-
-    const allBillsDB=DB.get("bills")||[];
-    const idx=allBillsDB.findIndex(b=>b.id===bill.id);
-    if(idx===-1){setErrMsg("Bill not found.");return;}
-    { const lm=costLockMsg(bill.date); if(lm){ setErrMsg(lm); return; } }
-
-    // FIFO lots: this bill's lot cannot go below what has already been sold / returned from it.
-    const oldItemIds=(allBillsDB[idx].items||[]).map(i=>i.itemId);
-    oldItemIds.forEach(id=>fifoEnsureAllocations(id));
-    for(const old of (allBillsDB[idx].items||[])){
-      const used=fifoLotUsage(old.itemId,"P|"+bill.id);
-      const row=cart.find(r=>r.itemId===old.itemId);
-      const newQty=row?(qtyNum(row.qty)):0;
-      if(newQty<used-1e-9){
-        setErrMsg(row
-          ? `"${old.name}" quantity cannot be less than ${used} — ${used} pcs from this purchase are already sold or returned.`
-          : `"${old.name}" cannot be removed — ${used} pcs from this purchase are already sold or returned.`);
-        return;
-      }
-    }
-
-    { const se=soaDateErr(soaDate,"purchase",selSup?.id||bill.supplierId,bill.date); if(se){setErrMsg(se);return;} }
-    const today=todayS();
-    const ref=`edit-${bill.id}`;
-    const origDate = bill.date || today; // preserve the bill's original date — editing must not shift it
-    const origCreatedAt = bill.createdAt || new Date().toISOString(); // preserve original time too
-    const newSupName = selSup?.name || supSearch.trim() || bill.supplierName;
-
-    // Stock: remove this bill's old movement records, add fresh ones reflecting
-    // the edited qty (kept for the Item Ledger's audit trail) — the actual stock
-    // NUMBER and cost basis are both fully re-derived by recomputeItemCost() after
-    // the bill is saved below, so no careful undo/reapply math is needed here.
-    const allMoves=DB.get("stock_movements")||[];
-    DB.set("stock_movements",allMoves.filter(m=>m.sourceId!==bill.id));
-
-    // Sale Price from the edited cart: the server updates it (and the price history) once the edit is accepted — cost basis is handled by recomputeItemCost() below
-    const priceUpdates=cart.filter(r=>r.itemId&&parseFloat(r.rp)>0).map(r=>({id:r.itemId,salePrice:parseFloat(r.rp)}));
-
-    cart.forEach(r=>{
-      stockMovement({itemId:r.itemId,type:"in",qty:qtyNum(r.qty),
-        source:"purchase",sourceId:bill.id,sourceNo:bill.no,
-        note:`Purchase Edit #${bill.no} — ${newSupName}`,date:origDate,createdAt:origCreatedAt});
-    });
-
-    // Cashbook: replace
-    const allCash=DB.get("cashbook")||[];
-    const cashKept=allCash.filter(e=>
-      e.ref!==`purchase-${bill.id}`&&e.ref!==ref);
-    if(cash>0){
-      cashKept.push({id:genId(),type:"out",amount:cash,ref,date:origDate,
-        transaction:"Payment to Supplier",
-        detail:`${newSupName} — #${bill.no}${bank>0?" (Cash)":""}`,
-        note:comments,createdAt:origCreatedAt});
-    }
-    DB.set("cashbook",cashKept);
-
-    // Bank: replace + balance update
-    const allBankTx=DB.get("bank_transactions")||[];
-    const oldBankE=allBankTx.filter(e=>e.ref===`purchase-${bill.id}`||e.ref===ref);
-    const bankKept=allBankTx.filter(e=>e.ref!==`purchase-${bill.id}`&&e.ref!==ref);
-    const allBanksDB=DB.get("banks")||[];
-    oldBankE.forEach(e=>{
-      const bi=allBanksDB.findIndex(b=>b.id===e.bankId);
-      if(bi!==-1) allBanksDB[bi].balance=(allBanksDB[bi].balance||0)+(e.type==="out"?e.amount:-e.amount);
-    });
-    cleanSplits(bankSplits).forEach(r=>{
-      bankKept.push({id:genId(),bankId:r.bankId,type:"out",amount:r.amount,ref,date:origDate,
-        transaction:"Payment to Supplier",
-        detail:`${newSupName} — #${bill.no} (${(allBanks.find(b=>b.id===r.bankId)||{}).name||"Bank"})`,
-        note:comments,createdAt:origCreatedAt});
-      const bi=allBanksDB.findIndex(b=>b.id===r.bankId);
-      if(bi!==-1) allBanksDB[bi].balance=(allBanksDB[bi].balance||0)-r.amount;
-    });
-    DB.set("bank_transactions",bankKept);
-    DB.set("banks",allBanksDB);
-
-    // Save updated bill
-    allBillsDB[idx]={...allBillsDB[idx],
-      supplierId:selSup?.id||bill.supplierId,
-      supplierName:newSupName,
-      ...(opts.supInvoice?{supplierInvoiceNo:supInvNo.trim()}:{}),
-      items:cart.map(r=>({itemId:r.itemId,name:r.name,
-        qty:qtyNum(r.qty),rate:parseFloat(r.pp)||0,
-        cp:parseFloat(r.pp)||0,rp:parseFloat(r.rp)||0,
-        amount:(qtyNum(r.qty))*(parseFloat(r.pp)||0),
-        ...(r.expiry?{expiry:r.expiry}:{})})),
-      subTotal,discType,discVal:dv,discAmt,netTotal,
-      netPaid,splitEnabled,cashAmt:cash,bankAmt:bank,
-      bankId:selBankId,bankSplits:cleanSplits(bankSplits),remaining,comments,
-      soaDate:(soaDateAllowed()?soaDate:(bill.soaDate||""))||undefined,
-      updatedAt:new Date().toISOString(),
-    };
-    allBillsDB[idx]=withEditLog(bill,allBillsDB[idx],cur);
-    DB.set("bills",allBillsDB);
-    syncPurchaseBillDiscount(allBillsDB[idx]); // keep the Discounts ledger entry in step with the edit
-    // Recompute cost fresh from full history now that the edited bill is saved —
-    // works correctly regardless of qty/price changes, or how many other bills
-    // exist for this item.
-    { const ids=[...new Set([...cart.map(r=>r.itemId),...oldItemIds])]; ids.forEach(id=>recomputeItemCost(id));
-      const cm=costTxEnd(__tx,ids); if(cm){ setErrMsg(cm); return; } }
-    afterSave(()=>{
-      if(priceUpdates.length) updatePrices(priceUpdates,"Purchase Bill edit",bill.no).then(q=>{ if(!q.ok){ try{ window.dispatchEvent(new CustomEvent("as-notice",{detail:{title:"Item prices not updated",msg:q.error}})); }catch(e){ /* ignore */ } } });
-      playConfirmSound(); onSaved();
-    });
-  };
+  const save = ()=>{ if(srv){ serverSave(); return; } setErrMsg(OLD_ENTRY); };
 
   const inp=(x={})=>({height:28,border:`1px solid ${C.slate[200]}`,borderRadius:6,
     padding:"0 8px",fontSize:13,color:"var(--as-text)",background:"#fff",...x});

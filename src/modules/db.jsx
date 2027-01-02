@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { __set__pendingRecKey, _pendingRecKey, authHash, normRecoveryKey, normUser } from "./auth-crypto.jsx";
-import { cancelBillCore0 } from "./bill-common.jsx";
-import { cancelPaymentCore0 } from "./customer-payment.jsx";
+
+
 import { genId, localDateS } from "./dates-entries.jsx";
-import { cancelExpenseCore0, reverseCashBankByRefs0 } from "./expenses.jsx";
+
 import { fmtAmt, fmtDateTime } from "./format-utils.jsx";
 import { authMatches, makeAuth, makeRecovery } from "./locks.jsx";
 import { CUR_ID, PROTECT_KEYS, curUser, staffDeny, staffGuard, staffSnap } from "./permissions.jsx";
-import { cancelReturnCore0 } from "./sale-return.jsx";
+
 
 // ── DATABASE — stable singleton, no re-reads ──────────────────
 export let DB_KEY = "aryanasoft_v1";
@@ -49,15 +49,6 @@ export function dbBatch(fn){
   finally { _saveDepth--; if(_saveDepth===0&&_savePending){ _savePending=false; dbSave(); } }
 }
 
-// All-or-nothing: if anything fails half-way through a save, every change made inside is undone and the error is rethrown.
-// It also writes to storage once at the end instead of after every single change.
-export function dbTxn(fn){
-  const before=JSON.stringify(dbLoad()); let good=false;
-  _saveDepth++;
-  try { const r=fn(); good=true; return r; }
-  catch(e){ try{ _dbCache=JSON.parse(before); }catch{ /* keep current */ } _savePending=false; throw e; }
-  finally { _saveDepth--; if(good&&_saveDepth===0&&_savePending){ _savePending=false; dbSave(); } }
-}
 
 // Two windows / tabs of the app share one browser storage. Each keeps its own copy of the data in memory and saves the WHOLE copy, so the
 // window that saves last would silently erase what the other one saved. When the storage changes under us we stop saving and ask for a reload.
@@ -123,7 +114,6 @@ export function storageUsage(){
 
 
 // ── Cancelled-entry archive + "Entry By" stamps (v105) ──
-let _cancelCap=null, _cancelDepth=0;
 
 const OWNER_STAMP={id:"owner",name:"Owner"};
 
@@ -133,24 +123,6 @@ export function byStamp(){ const u=CUR_ID?curUser():null; return u?{id:u.id,name
 
 function stampFromIso(){ const d=dbLoad(); if(!d.stampFrom) d.stampFrom=new Date(Date.now()-60000).toISOString(); return d.stampFrom; }
 
-// When a cancel succeeds, the cash / bank rows it removed are kept in `cancelled_ledger` (display only, never counted)
-function capWrap(fn){
-  return function(...a){
-    if(_cancelDepth===0) _cancelCap=[];
-    _cancelDepth++; let res;
-    try{ res=fn.apply(this,a); } catch(e){ _cancelDepth--; if(_cancelDepth===0) _cancelCap=null; throw e; }
-    _cancelDepth--;
-    if(_cancelDepth===0){
-      const cap=_cancelCap; _cancelCap=null;
-      if(!res&&cap&&cap.length){
-        try{ const at=new Date().toISOString(), by=byStamp(); const last=a[a.length-1]; const rs=(a.length>1&&typeof last==="string")?last.trim():"";
-          DB.set("cancelled_ledger",[...(DB.get("cancelled_ledger")||[]),...cap.map(r=>({...r,origId:r.id,id:genId(),cancelledAt:at,cancelledBy:by,cancelReason:rs}))]);
-        }catch(e){ console.error("[cancelled_ledger]",e); }
-      }
-    }
-    return res;
-  };
-}
 
 export const ledgerGhosts=src=>(DB.get("cancelled_ledger")||[]).filter(r=>r._src===src).map(r=>({...r,ghost:true}));
 
@@ -229,12 +201,10 @@ export function CancelTag(){ return <span data-can="tag" style={{fontSize:11,fon
 export function WasAmt({cur,amount}){ return <div data-can="was" style={{fontSize:11.5,color:"var(--as-text-3)",fontWeight:400}}>was {cur} {fmtAmt(amount)}</div>; }
 
 
-export const cancelBillCore=capWrap(cancelBillCore0), cancelPaymentCore=capWrap(cancelPaymentCore0), cancelReturnCore=capWrap(cancelReturnCore0),
-  cancelExpenseCore=capWrap(cancelExpenseCore0), reverseCashBankByRefs=capWrap(reverseCashBankByRefs0);
 
 export const DB = {
   get(k)      { return dbLoad()[k] || []; },
-  set(k, v)   { if(_cancelCap&&(k==="cashbook"||k==="bank_transactions")&&Array.isArray(v)){ const ids=new Set(v.map(x=>x&&x.id)); (dbLoad()[k]||[]).forEach(x=>{ if(x&&!ids.has(x.id)) _cancelCap.push({...x,_src:k}); }); }
+  set(k, v)   { 
     if(STAMP_KEYS.indexOf(k)>=0&&Array.isArray(v)){ const sf=stampFromIso(); const me=byStamp(); v.forEach(r=>{ if(!r||r.id==null) return;
       if(!CUR_ID&&!r.createdBy&&r.createdAt&&r.createdAt>=sf) r.createdBy=OWNER_STAMP;
       if(r.updatedAt&&r.updatedAt>=sf&&r.editedAt!==r.updatedAt){ r.editedBy=me; r.editedAt=r.updatedAt; } }); }
