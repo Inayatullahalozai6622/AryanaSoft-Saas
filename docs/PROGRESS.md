@@ -295,3 +295,9 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Financial screen ke upar "Books from the journal" panel (`src/modules/books.tsx`). Purane reports waise hi.
 - SQL 1170 PASS, browser 47 PASS, build PASS.
 ## Agla: Step 5 — backup + restore test, staging Supabase.
+
+## Step 4b — Purane browser wale P&L / Financial screens hataye (2027-01-02) ✅ (screen test baqi)
+- "Profit & Loss" aur "Financial" menu ab journal wali screen (`books.tsx`) kholte hain; CSV download. ~630 lines hati.
+- `plCalc` abhi dashboard ke liye browser mein hai.
+- Migration 0053 (live: `report_permission_0053`): profit_loss ijazat bhi reports kholti hai. SQL 1171 PASS, browser 47 PASS.
+## Agla: Step 5 — backup + restore test, staging Supabase.
