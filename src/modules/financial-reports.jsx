@@ -7,26 +7,23 @@ import { ShiftsModule, StaffModule } from "./app-shell.jsx";
 import { AreaListModule } from "./area.jsx";
 import { AssetsModule } from "./assets.jsx";
 import { BanksModule } from "./banks.jsx";
-import { r2 } from "./bill-common.jsx";
 import { CashbookModule } from "./cashbook.jsx";
 import { CustomerPaymentModule } from "./customer-payment.jsx";
-import { BillsRecordModule, CustomerSOA, SOA_CARD, SoaInvoicePrintIcon, SoaStamp } from "./customer-soa.jsx";
+import { BillsRecordModule, CustomerSOA, SoaInvoicePrintIcon, SoaStamp } from "./customer-soa.jsx";
 import { CustomersModule } from "./customers.jsx";
 import { AuditLogModule, DailyActivitiesModule, HealthCheckModule, daCsv } from "./daily-activities.jsx";
 import { CustomerDashboard, DashCard, DashGuard, DashKpi, DashLine, DashToggle, SupplierDashboard, _pct, dashKpiGrid, daysBetween, navPreset, presetTab } from "./dashboard.jsx";
-import { isoToLocalDate, todayS } from "./dates-entries.jsx";
+import { todayS } from "./dates-entries.jsx";
 import { DB } from "./db.jsx";
 import { CustomerDebitCreditModule } from "./debit-credit-lists.jsx";
 import { ExpensesModule } from "./expenses.jsx";
 import { DateTimeCell, fmtAmt, fmtDate, fmtDateTime } from "./format-utils.jsx";
-import { fifoCostMaps, fifoItemWorth, fifoNum, fifoState, stockAdjustments } from "./inventory-core.jsx";
+import { fifoCostMaps } from "./inventory-core.jsx";
 import { InventoryModule } from "./inventory-ui.jsx";
 import { InvestmentModule, OtherModule, WithdrawalModule } from "./investment-withdrawal.jsx";
 import { C } from "./layout.jsx";
-import { calcCustomerDisplayBalance, calcSupplierDisplayBalance } from "./ledger.jsx";
 import { costHidden } from "./permissions.jsx";
 import { buildReportHTML, openPrintWindow } from "./print.jsx";
-import { ProfitLossModule } from "./profit-loss.jsx";
 import { PurchaseBillModule, PurchaseOrderModule } from "./purchase-bill.jsx";
 import { PurchaseBillRecord } from "./purchase-bill-record.jsx";
 import { PurchaseReturnModule } from "./purchase-return.jsx";
@@ -40,328 +37,6 @@ import { SupplierSOA } from "./supplier-soa.jsx";
 import { SuppliersModule } from "./suppliers.jsx";
 import { Modal, PrintBtn } from "./ui-kit.jsx";
 
-// ══════════════════════════════════════════════════════════════
-// FINANCIAL MODULE — Balance Sheet Snapshot
-// ══════════════════════════════════════════════════════════════
-function FinancialModule() {
-  const cur = DB.getObj("company").currency ?? "Rs.";
-  const [asOnDate, setAsOnDate] = useState(todayS());
-  const [applied,  setApplied]  = useState(todayS());
-
-  function calcSnapshot(asOn) {
-    const inRange = d => !asOn || d <= asOn;
-
-    // ── 1. Cash & Bank ────────────────────────────────────────
-    const cashbook = DB.get("cashbook")||[];
-    const cashBal = cashbook
-      .filter(e=>inRange(e.date))
-      .reduce((s,e)=>s+(e.type==="in"?e.amount:-e.amount),0);
-
-    const banks = DB.get("banks")||[];
-    const bankDetails = banks.map(b=>{
-      const txs = (DB.get("bank_transactions")||[]).filter(t=>inRange(t.date)&&t.bankId===b.id);
-      const bal = (b.openingBalance||0) + txs.reduce((s,t)=>s+(t.type==="in"?t.amount:-t.amount),0);
-      return {...b, calculatedBal: bal};
-    });
-    const totalBankBal = bankDetails.reduce((s,b)=>s+b.calculatedBal,0);
-    const totalLiquid = cashBal + totalBankBal;
-
-    // ── 2. Receivables ────────────────────────────────────────
-    // Inactive parties still owe / are owed: their balances stay in the books (deactivating must never change Financial).
-    const customers = (DB.get("customers")||[]);
-    const suppliers = (DB.get("suppliers")||[]);
-
-    // Customer receivable = positive SOA balance (they owe us)
-    const custReceivable = customers.reduce((s,c)=>{
-      const b = calcCustomerDisplayBalance(c.id, asOn); return s + (b>0?b:0);
-    },0);
-    // Customer payable = negative SOA balance (we owe them)
-    const custPayable = customers.reduce((s,c)=>{
-      const b = calcCustomerDisplayBalance(c.id, asOn); return s + (b<0?Math.abs(b):0);
-    },0);
-
-    // A "Both"-linked party's full net position is already captured above via its
-    // Customer record (calcCustomerDisplayBalance nets in the linked Supplier side).
-    // Only PURE suppliers (no linkedCustomerId) are counted here — otherwise a Both
-    // party's balance gets counted twice (once via each of its two linked records).
-    const pureSuppliers = suppliers.filter(sup=>!sup.linkedCustomerId);
-
-    // Supplier payable = positive SUP balance (we owe them)
-    const supPayable = pureSuppliers.reduce((s,sup)=>{
-      const b = calcSupplierDisplayBalance(sup.id, asOn); return s + (b>0?b:0);
-    },0);
-    // Supplier receivable = negative SUP balance (they owe us)
-    const supReceivable = pureSuppliers.reduce((s,sup)=>{
-      const b = calcSupplierDisplayBalance(sup.id, asOn); return s + (b<0?Math.abs(b):0);
-    },0);
-
-    const totalReceivable = custReceivable + supReceivable;
-    const totalPayable    = custPayable    + supPayable   ;
-
-    // ── 3. Inventory Value (at cost price) ───────────────────
-    // Inactive items stay in: "its history and stock value stay in the reports" (Item delete dialog). A past date uses the stock as it stood on that date.
-    const inventory = (DB.get("inventory")||[]);
-    const pastDate  = !!asOn && asOn < todayS();
-    const histState = pastDate ? inventory.map(i=>fifoState(i.id, asOn)) : null;
-    const inventoryValue = pastDate ? histState.reduce((s,st)=>s+(st.value||0),0)    : inventory.reduce((s,i)=>s+fifoItemWorth(i),0);
-    const damagedValue   = pastDate ? histState.reduce((s,st)=>s+(st.dmgValue||0),0) : inventory.reduce((s,i)=>s+fifoNum(i.dmgValue),0);   // damaged stock still held, at lot cost
-
-    // ── 4. Active Assets ─────────────────────────────────────
-    // An asset counts as "active as on date" if it hasn't been created after the snapshot date,
-    // AND (it's still active today OR it was sold strictly after the snapshot date)
-    const activeAssets = (DB.get("assets")||[]).filter(a=>
-      inRange(a.date) && (a.status!=="sold" || (a.saleOut?.date && a.saleOut.date > asOn))
-    );
-    const assetsValue = activeAssets.reduce((s,a)=>s+(a.amount||0),0);
-
-    // ── 5. Owner's Equity ─────────────────────────────────────
-    const investments  = (DB.get("investments") ||[]).filter(i=>inRange(i.date)).reduce((s,i)=>s+(i.amount||0),0);
-    const withdrawals  = (DB.get("withdrawals") ||[]).filter(w=>inRange(w.date)).reduce((s,w)=>s+(w.amount||0),0);
-
-    // Cumulative Net Profit (from P&L logic)
-    const saleBills = (DB.get("bills")||[]).filter(b=>b.type==="sale"&&inRange(b.date));
-    const grossRevenue = saleBills.reduce((s,b)=>s+(b.netTotal||0),0);
-    const salesReturnAmt = (DB.get("sale_returns")||[]).filter(r=>inRange(r.date)).reduce((s,r)=>s+(r.netRefundable||0),0);
-    const netRevenue = grossRevenue - salesReturnAmt;
-    let cogs = 0;
-    // Same cost source as the Profit & Loss module (the real lots / average each sale and return used), so both always show the same profit.
-    const fcm = fifoCostMaps();
-    saleBills.forEach(b=>(b.items||[]).forEach(it=>{
-      const k=`${b.id}|${it.itemId}`;
-      const cp = it.cp ?? (inventory.find(i=>i.id===it.itemId)?.cp||0);
-      cogs += (fcm.line[k]!==undefined) ? fcm.line[k] : cp*(it.qty||0);
-    }));
-    // Reduce COGS for sale returns too — the returned goods' cost must come back out,
-    // same as the P&L module already does. Missing this was the exact cause of
-    // Net Worth vs Owner's Equity mismatches whenever a sale return existed.
-    (DB.get("sale_returns")||[]).filter(r=>inRange(r.date)).forEach(r=>{
-      (r.items||[]).forEach(it=>{
-        const k=`${r.id}|${it.itemId}`;
-        if(fcm.ret[k]!==undefined){ cogs -= fcm.ret[k]; return; }
-        const bill = saleBills.find(b=>b.id===r.billId);
-        const bItem = bill?.items?.find(i=>i.itemId===it.itemId);
-        const cp = bItem?.cp ?? (inventory.find(i=>i.id===it.itemId)?.cp||0);
-        cogs -= cp * (it.returnQty||0);
-      });
-    });
-    cogs = Math.max(0, cogs);
-    const totalExpenses = (DB.get("expenses")||[]).filter(e=>inRange(e.date)).reduce((s,e)=>s+(e.amount||0),0)
-      + (DB.get("discounts")||[]).filter(e=>inRange(e.date)).reduce((s,e)=>s+(e.amount||0),0); // discounts live in their own ledger now
-    // Purchase return refunds are excluded — returning unsold purchased goods has zero
-    // P&L impact (the original purchase was never counted as an expense here either,
-    // only COGS on goods actually SOLD is), so this is a pure balance-sheet reversal.
-    // Gain/loss on selling an asset is real profit/loss (same figure the P&L module uses); without it the Balance Sheet shows a variance after any asset sale
-    const assetGainLoss = (DB.get("assets")||[]).filter(a=>a.saleOut&&inRange(a.saleOut.date)).reduce((s,a)=>s+(a.saleOut.gainLoss||0),0);
-    const netProfit = netRevenue - Math.max(0,cogs) - totalExpenses + stockAdjustments(inRange).net + assetGainLoss; // audit loss/gain at cost + asset sale gain/loss
-
-    // Opening stock is capital the owner brought in as goods (Inventory Dr / Opening Stock Capital Cr).
-    // It is NOT profit, so it stays out of netProfit; it only balances the Inventory asset.
-    const openingStockCapital = inventory.filter(i=>inRange(isoToLocalDate(i.createdAt)||"1970-01-01")).reduce((s,i)=>s+(fifoNum(i.openingStock)*fifoNum(i.openingCost)),0);
-    // Opening bank balance is capital too (Bank Dr / Opening Capital Cr) — without it Financial shows a variance equal to the opening amount.
-    const openingBankCapital = (DB.get("bank_transactions")||[]).filter(t=>t.ref==="opening"&&inRange(t.date)).reduce((s,t)=>s+(t.type==="in"?t.amount:-t.amount),0);
-    // Party opening balances are capital too (Receivable Dr / Opening Capital Cr; Payable Cr / Opening Capital Dr).
-    // Counted per RECORD (customer + supplier), exactly like the receivable/payable above, so a Both party created with an
-    // opening balance (one record holds it, the linked one is 0) never leaves a variance. Date rule = the SOA opening row.
-    const openOf=p=>{ const d=isoToLocalDate(p.createdAt)||todayS(); return (!asOn||d<=asOn)?(Number(p.openingBalance)||0):0; };
-    const openingPartyCapital = customers.reduce((s,c)=>s+openOf(c),0) - suppliers.reduce((s,p)=>s+openOf(p),0);
-    const ownerEquity = investments - withdrawals + netProfit + openingStockCapital + openingBankCapital + openingPartyCapital;
-
-    // ── 6. Totals ─────────────────────────────────────────────
-    const totalAssets = totalLiquid + totalReceivable + inventoryValue + damagedValue + assetsValue;
-    const totalLiabilities = totalPayable;
-    const netWorth = totalAssets - totalLiabilities;
-
-    return {
-      cashBal, bankDetails, totalBankBal, totalLiquid,
-      custReceivable, supReceivable, totalReceivable,
-      custPayable,    supPayable,       totalPayable,
-      inventoryValue, damagedValue, activeAssets:activeAssets.length, activeAssetsList:activeAssets, assetsValue,
-      totalAssets, totalLiabilities, netWorth,
-      investments, withdrawals, netProfit, ownerEquity, openingStockCapital, openingBankCapital, openingPartyCapital,
-      customers, suppliers,
-    };
-  }
-
-  const snap = calcSnapshot(applied);
-
-  // ── UI helpers ────────────────────────────────────────────
-  const blue = "#4338CA";
-  const Card = ({label,value,color,sub}) => (
-    <div style={{background:"#fff",border:`1px solid #C7D2FE`,borderRadius:12,padding:"14px 18px",
-      boxShadow:"0 1px 4px rgba(29,78,216,0.07)"}}>
-      <div style={{fontSize:12.5,fontWeight:600,color:"var(--as-text-2)",textTransform:"uppercase",letterSpacing:.6,marginBottom:6}}>{label}</div>
-      <div style={{fontSize:19,fontWeight:700,color:color||blue}}>
-        {typeof value==="number"?`${value<0?"-":""}${cur} ${fmtAmt(Math.abs(value))}`:value}
-      </div>
-      {sub&&<div style={{fontSize:12.5,color:"var(--as-text-3)",marginTop:3}}>{sub}</div>}
-    </div>
-  );
-
-  const SectionBox = ({title,accent,children}) => (
-    <div style={{background:"#fff",border:`1px solid #E2E8F0`,borderRadius:8,overflow:"hidden",
-      boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
-      <div style={{padding:"12px 16px",background:`linear-gradient(90deg, ${accent}, ${accent}CC)`,textAlign:"center"}}>
-        <span style={{fontSize:14,fontWeight:700,color:"#fff",letterSpacing:1}}>{title}</span>
-      </div>
-      <div>{children}</div>
-    </div>
-  );
-
-  const SubHeader = ({title}) => (
-    <div style={{padding:"10px 16px 4px",fontSize:12.5,fontWeight:700,color:"var(--as-text-3)",
-      textTransform:"uppercase",letterSpacing:.6}}>{title}</div>
-  );
-
-  const TotalBox = ({label,value,color}) => (
-    <div style={{margin:"14px 16px 16px",padding:"12px 16px",borderRadius:8,
-      background:"#EFF6FF",border:`1px solid ${color||blue}55`,
-      display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-      <span style={{fontSize:13,fontWeight:700,color:"var(--as-text)",letterSpacing:.3}}>{label}</span>
-      <span style={{fontSize:16,fontWeight:700,color:color||blue,fontFamily:"'Inter',system-ui,sans-serif"}}>
-        {cur} {fmtAmt(Math.abs(value))}
-      </span>
-    </div>
-  );
-
-  const Line = ({label,value,color,bold,indent,divider}) => (
-    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",
-      padding:bold?"10px 16px":"9px 16px",paddingLeft:indent?32:16,
-      background:bold?"#F8FAFC":"#fff",
-      borderTop:bold?"1.5px solid #E2E8F0":"1px solid #F1F5F9"}}>
-      <span style={{fontSize:13,color:bold?"#1e293b":"#475569",fontWeight:bold?700:400}}>{label}</span>
-      <span style={{fontSize:bold?14.5:14,fontWeight:bold?700:500,color:color||"#1e293b",
-        fontFamily:"'Inter',system-ui,sans-serif"}}>
-        {typeof value==="number"?`${value<0?"-":""}${cur} ${fmtAmt(Math.abs(value))}`:value}
-      </span>
-    </div>
-  );
-
-  const fld=(x={})=>({height:32,border:"1px solid #C7D2FE",borderRadius:6,
-    padding:"0 10px",fontSize:13,color:"var(--as-text)",background:"#fff",...x});
-
-  return(
-    <div className="mod">
-
-      {/* Header */}
-      <div style={{marginBottom:16}}>
-        <div style={{fontSize:16.5,fontWeight:700,color:"var(--as-text)",marginBottom:2}}>Financial Statement</div>
-        <div style={{fontSize:13,color:"var(--as-text-2)"}}>Balance Sheet Snapshot — As on Date</div>
-      </div>
-
-      {/* As on Date filter */}
-      <div style={{display:"flex",gap:10,alignItems:"flex-end",marginBottom:20,
-        background:"#EEF2FF",border:"1px solid #C7D2FE",borderRadius:8,padding:"12px 16px"}}>
-        <div>
-          <div style={{fontSize:12.5,color:"#4338CA",fontWeight:600,marginBottom:4,textTransform:"uppercase",letterSpacing:.4}}>As on Date</div>
-          <input type="date" value={asOnDate} onChange={e=>setAsOnDate(e.target.value)} style={fld({width:200})}/>
-        </div>
-        <button onClick={()=>setApplied(asOnDate)}
-          style={{height:32,padding:"0 20px",background:blue,color:"#fff",
-            border:"none",borderRadius:6,fontSize:13,fontWeight:700,cursor:"pointer"}}>
-          Apply
-        </button>
-        <button onClick={()=>{setAsOnDate(todayS());setApplied(todayS());}}
-          style={{height:32,padding:"0 14px",background:"#fff",color:"#4338CA",
-            border:"1px solid #C7D2FE",borderRadius:6,fontSize:13,fontWeight:600,cursor:"pointer"}}>
-          Today
-        </button>
-        <div style={{marginLeft:"auto",fontSize:13,color:"var(--as-text-2)",fontStyle:"italic"}}>
-          Snapshot as of: <strong style={{color:"#4338CA"}}>{fmtDate(applied||todayS())}</strong>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12,marginBottom:20}}>
-        <Card label="Liquid Funds" value={snap.totalLiquid} color={blue}
-          sub={`Cash + ${snap.bankDetails.length} Bank(s)`}/>
-        <Card label="Total Receivables" value={snap.totalReceivable} color="#059669"
-          sub="Customer + Supplier"/>
-        <Card label="Total Payables" value={snap.totalPayable} color="#dc2626"
-          sub="Customer + Supplier"/>
-        <Card label="Net Worth" value={snap.netWorth}
-          color={snap.netWorth>=0?blue:"#dc2626"}
-          sub={snap.netWorth>=0?"Healthy Position":"Liabilities Exceed Assets"}/>
-      </div>
-
-      {/* ═══════════ ASSETS PANEL ═══════════ */}
-      <div style={{marginBottom:18}}>
-        <SectionBox title="ASSETS" accent={blue}>
-          <SubHeader title="Current Assets"/>
-          <Line label="Cash in Hand" value={snap.cashBal}/>
-          <Line label="Bank Balance" value={snap.totalBankBal}/>
-          <Line label="Accounts Receivable" value={snap.totalReceivable}/>
-          <Line label="Inventory Stock (at Cost Price)" value={snap.inventoryValue}/>
-          {snap.damagedValue>0&&<Line label="Damaged Stock (at Cost Price)" value={snap.damagedValue}/>}
-          <Line label="Total Current Assets"
-            value={snap.cashBal+snap.totalBankBal+snap.totalReceivable+snap.inventoryValue+snap.damagedValue}
-            bold/>
-
-          <SubHeader title="Fixed / Non-Current Assets"/>
-          {snap.activeAssetsList.length===0
-            ? <Line label="Business Assets & Equipment" value={0}/>
-            : snap.activeAssetsList.map(a=>(
-                <Line key={a.id} label={a.title||"Asset"} value={a.amount||0} indent/>
-              ))}
-          <Line label="Total Fixed Assets" value={snap.assetsValue} bold/>
-
-          <TotalBox label="TOTAL ASSETS" value={snap.totalAssets} color={blue}/>
-        </SectionBox>
-      </div>
-
-      {/* ═══════════ LIABILITIES PANEL ═══════════ */}
-      <div style={{marginBottom:18}}>
-        <SectionBox title="LIABILITIES" accent={blue}>
-          <SubHeader title="Current Liabilities"/>
-          <Line label="Accounts Payable" value={snap.totalPayable}/>
-          <Line label="Total Current Liabilities" value={snap.totalPayable} bold/>
-
-          <TotalBox label="TOTAL LIABILITIES" value={snap.totalLiabilities} color={blue}/>
-        </SectionBox>
-      </div>
-
-      {/* ═══════════ OWNER'S EQUITY PANEL ═══════════ */}
-      {/* Investments/Withdrawals aren't shown as separate lines here — they're
-          already reflected inside Cash/Bank above, so listing them again here
-          would visually look like double-counting. The underlying ownerEquity
-          figure (used below and in the balance check) is untouched — it still
-          nets investments/withdrawals internally exactly as before. */}
-      <div style={{marginBottom:18}}>
-        <SectionBox title="OWNER'S EQUITY" accent={blue}>
-          {snap.openingStockCapital>0 && <Line label="Opening Stock Capital" value={snap.openingStockCapital}/>}
-          {snap.openingBankCapital!==0 && <Line label="Opening Bank Capital" value={snap.openingBankCapital}/>}
-          {snap.openingPartyCapital!==0 && <Line label="Opening Party Balances" value={snap.openingPartyCapital}/>}
-          <Line label="Cumulative Net Profit / Loss" value={snap.netProfit}
-            color={snap.netProfit>=0?"#059669":"#dc2626"}/>
-
-          <TotalBox label="TOTAL OWNER'S EQUITY" value={snap.ownerEquity}
-            color={snap.ownerEquity>=0?blue:"#dc2626"}/>
-        </SectionBox>
-      </div>
-
-      {/* ═══════════ ACCOUNTING BALANCE EQUATION (footer) ═══════════ */}
-      <div style={{background:"#0F172A",borderRadius:8,padding:"16px 20px",
-        display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
-        <div>
-          <div style={{fontSize:12,fontWeight:600,color:"var(--as-text-3)",textTransform:"uppercase",letterSpacing:.8,marginBottom:3}}>
-            Accounting Balance Equation
-          </div>
-          <div style={{fontSize:14,fontWeight:700,color:"#fff"}}>Total Liabilities + Owner's Equity</div>
-        </div>
-        <div style={{textAlign:"right"}}>
-          <div style={{fontSize:18,fontWeight:700,color:"#34d399",fontFamily:"'Inter',system-ui,sans-serif"}}>
-            {cur} {fmtAmt(snap.totalLiabilities+snap.ownerEquity)}
-          </div>
-          <div style={{fontSize:12.5,fontWeight:600,marginTop:3,
-            color:r2(snap.totalAssets-(snap.totalLiabilities+snap.ownerEquity))===0?"#34d399":"#fbbf24"}}>
-            {r2(snap.totalAssets-(snap.totalLiabilities+snap.ownerEquity))===0
-              ? "Balanced — matches Total Assets"
-              : `Variance / Difference: ${cur} ${fmtAmt(Math.abs(snap.totalAssets-(snap.totalLiabilities+snap.ownerEquity)))}`}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 
 // ══════════════════════════════════════════════════════════════
@@ -1256,8 +931,8 @@ export function renderModule(key, nav) {
     case "withdrawal":     return <WithdrawalModule navigate={nav}/>;
     case "quotation":      return <QuotationModule navigate={nav}/>;
     case "daily_act":      return <DailyActivitiesModule/>;
-    case "pl_report":      return <ProfitLossModule/>;
-    case "financial":      return <><BooksPanel/><FinancialModule/></>;
+    case "pl_report":      return <BooksPanel key="pl" start="pl"/>;
+    case "financial":      return <BooksPanel key="bs" start="bs"/>;
     case "staff":          return <StaffModule/>;
     case "audit_log":      return <AuditLogModule/>;
     case "health":         return <HealthCheckModule/>;
