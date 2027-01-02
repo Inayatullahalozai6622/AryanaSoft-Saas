@@ -276,3 +276,16 @@ Pehle design: tables (sales, sale_lines), ek command jo number, stock/lots, cost
 - Browser ab audit movement, scrap ya posted count nahi bana / badal sakta. `src/lib/stockApi.ts`.
 - SQL 1141 PASS, browser 47 PASS, build PASS.
 ## Agla: Step 3 — baqi security (bank balance / purani cash entries, PIN wali Edit/Cancel).
+
+## Step 3 — Cash/bank rows server-only + Approval PIN server par (2027-01-02) ✅ (live laga; screen test baqi)
+- Migration 0051 (live: `money_pin_0051`): cashbook, bank_transactions aur bank balance ab browser se nahi badalte (owner bhi nahi).
+- `approval_pin_set` / `approval_unlock`: PIN hashed; sahi PIN 5 minute ke liye 'PIN' wali ijazat kholta hai; 5 ghalat = 15 minute block.
+- DHYAN: Owner ko Approval PIN dobara Save karni hai. Approver staff ki apni PIN aur Owner password server par abhi kuch nahi kholte (Version 2).
+- SQL 1155 PASS, browser 47 PASS, build PASS. `test_partners` ka pakki tareekh wala lock test theek kiya.
+## Agla: Step 4 — Trial Balance, P&L, Balance Sheet journal se + saal ki closing.
+
+## Step 3b — Purana browser wala paisay ka code hataya (2027-01-02) ✅
+- 8 screens se purane Save / Cancel / Reverse raaste aur un ke helpers hataye (~840 lines). Browser ab cashbook / bank / balance kahin nahi likhta. Purani entry par sirf paigham (`src/lib/oldEntry.ts`).
+- Rakha: costing engine (screens usse figures dikhati hain), `db.jsx` (screens ka data).
+- SQL 1155 PASS, browser 47 PASS, build PASS. Screen test baqi.
+## Agla: Step 4 — reports journal se + saal ki closing.
